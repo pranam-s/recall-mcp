@@ -60,18 +60,24 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # sha256 below was measured from the downloaded v1.28.0 linux-x64
+      # tarball (2026-12-11) and cross-checked against the GitHub release
+      # asset digest published for microsoft/onnxruntime v1.28.0.
       - name: Download ONNX Runtime 1.28.0
         run: |
-          curl -fsSL --retry 10 --retry-all-errors --retry-delay 3 \
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 600 \
             -o ort.tgz \
             https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/onnxruntime-linux-x64-1.28.0.tgz
+          echo "a3e1b79d7bb1bf09696ce675f49e4064e6c81f6202b8225624fff0e93f8d6407  ort.tgz" | sha256sum -c -
           tar -xzf ort.tgz
+          test -f onnxruntime-linux-x64-1.28.0/lib/libonnxruntime.so
           echo "ORT_DYLIB_PATH=$PWD/onnxruntime-linux-x64-1.28.0/lib/libonnxruntime.so" >> "$GITHUB_ENV"
       - run: cargo test -p recall-mcp-core --features onnx --test golden_eval --locked -- --test-threads=1
 
   audit-report:
     name: Open an issue on failure
-    needs: [rust-advisories, npm-advisories]
+    needs: [rust-advisories, npm-advisories, onnx-live]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -82,10 +88,73 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
+            const title = "Weekly security scan failed";
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const { data: openIssues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100,
+            });
+            const existing = openIssues.find(
+              (issue) => issue.title === title && !issue.pull_request,
+            );
+            if (existing) {
+              core.info(`Open issue already exists: ${existing.html_url}`);
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body: `The scheduled advisory scan failed again. See this run: ${runUrl}`,
+              });
+              return;
+            }
             await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: "Weekly security scan failed",
+              title,
               body: "The scheduled advisory scan failed. See the Security workflow run " +
-                `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}.`
+                `${runUrl}.`
+            });
+
+  audit-resolve:
+    name: Close the scan issue on success
+    needs: [rust-advisories, npm-advisories, onnx-live]
+    if: success() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const title = "Weekly security scan failed";
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const { data: openIssues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100,
+            });
+            const existing = openIssues.find(
+              (issue) => issue.title === title && !issue.pull_request,
+            );
+            if (!existing) {
+              core.info("No open security-scan issue to close.");
+              return;
+            }
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: existing.number,
+              body: `The scheduled advisory scan passed. Closing this issue. Passing run: ${runUrl}`,
+            });
+            await github.rest.issues.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: existing.number,
+              state: "closed",
+              state_reason: "completed",
             });
