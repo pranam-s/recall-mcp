@@ -267,8 +267,34 @@ fn open_store(db: &PathBuf) -> Result<SharedStore> {
 /// Read UTF-8 text with an optional byte-order mark stripped. Config files,
 /// key files, and exports written by Windows editors commonly start with a
 /// BOM; refusing them for an invisible character is hostile.
+/// Upper bound on CLI text files (config, key file, transcript, import).
+/// Generous for legitimate exports of large stores, but a mistaken huge
+/// file must fail with an error instead of consuming unbounded memory.
+const MAX_CLI_TEXT_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
 fn read_text(path: &PathBuf) -> Result<String> {
-    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    read_text_limited(path, MAX_CLI_TEXT_FILE_BYTES)
+}
+
+fn read_text_limited(path: &PathBuf, max_bytes: u64) -> Result<String> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path).with_context(|| format!("read {}", path.display()))?;
+    // Chunked read: memory stays bounded by the cap regardless of the
+    // file's claimed size (no size-hint preallocation of a huge file).
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let n = file
+            .read(&mut chunk)
+            .with_context(|| format!("read {}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        if bytes.len() as u64 + n as u64 > max_bytes {
+            anyhow::bail!("{} exceeds the {max_bytes}-byte read limit", path.display());
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+    }
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
     String::from_utf8(bytes.to_vec()).with_context(|| format!("{} is not UTF-8", path.display()))
 }
@@ -355,15 +381,31 @@ fn encryption_key() -> Result<Option<recall_core::crypto::StoreKey>> {
     }
 }
 
+/// Write to stdout tolerating a closed pipe: `println!` panics on
+/// BrokenPipe (e.g. `recall list | head -1`), turning a normal Unix
+/// pipeline into a backtrace. A closed reader is a clean exit instead.
+fn print_stdout(text: &str) -> Result<()> {
+    use std::io::Write as _;
+    let mut stdout = std::io::stdout().lock();
+    match stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
 fn print_json(value: serde_json::Value, pretty_flag: bool) -> Result<()> {
     // Compact when piped (one line, token-friendly), pretty on a terminal or
     // with --pretty.
-    if pretty_flag || std::io::stdout().is_terminal() {
-        println!("{}", serde_json::to_string_pretty(&value)?);
+    let text = if pretty_flag || std::io::stdout().is_terminal() {
+        serde_json::to_string_pretty(&value)?
     } else {
-        println!("{}", serde_json::to_string(&value)?);
-    }
-    Ok(())
+        serde_json::to_string(&value)?
+    };
+    print_stdout(&format!("{text}\n"))
 }
 
 /// Remove every `embedding` field from serialized memory JSON (works at any
@@ -401,13 +443,29 @@ fn memory_json(mut value: serde_json::Value, show_embedding: bool) -> Result<ser
 /// (POSIX 0600; Windows uses the default user-profile ACLs). Used for
 /// plaintext exports so sensitive backups are not world-readable (AR-021).
 fn write_private(path: &PathBuf, bytes: &[u8]) -> Result<()> {
-    std::fs::write(path, bytes)?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
+        use std::io::Write as _;
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        // Create with 0600 from the start: write-then-chmod leaves a race
+        // window where the secret is briefly group/world-readable. The
+        // explicit chmod afterwards also tightens a pre-existing file
+        // (creation mode only applies to new files).
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        file.write_all(bytes)?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        Ok(())
     }
-    Ok(())
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, bytes)?;
+        Ok(())
+    }
 }
 
 /// Restrict an existing file to the current user where the OS supports it.
@@ -839,7 +897,7 @@ pub async fn run() -> Result<()> {
             )?;
             match format {
                 OutputFormat::Text => {
-                    print!("{}", render_hits_text(&hits));
+                    print_stdout(&render_hits_text(&hits))?;
                     Ok(())
                 }
                 OutputFormat::Json => {
@@ -1035,11 +1093,11 @@ pub async fn run() -> Result<()> {
             }
             write_private(out, format!("{}\n", key.to_hex()).as_bytes())
                 .with_context(|| format!("write key file {}", out.display()))?;
-            println!(
+            print_stdout(&format!(
                 "wrote a new 256-bit key to {} (owner-only where supported). \
-                 Keep it secret; losing it means losing access to keyed stores.",
+                 Keep it secret; losing it means losing access to keyed stores.\n",
                 out.display()
-            );
+            ))?;
             Ok(())
         }
         Command::Export { out } => {
@@ -1066,7 +1124,7 @@ pub async fn run() -> Result<()> {
                     eprintln!(
                         "WARNING: exporting plaintext JSON to stdout bypasses encryption at rest"
                     );
-                    println!("{json}");
+                    print_stdout(&format!("{json}\n"))?;
                     Ok(())
                 }
             }
@@ -1356,6 +1414,32 @@ mod tests {
         );
         std::fs::write(&key_path, key).unwrap();
         assert_eq!(read_text(&key_path).unwrap().trim().len(), 64);
+    }
+
+    #[test]
+    fn read_text_limited_rejects_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.txt");
+        std::fs::write(&path, "x".repeat(4096)).unwrap();
+        let err = read_text_limited(&path, 1024).unwrap_err();
+        assert!(err.to_string().contains("read limit"), "got: {err}");
+        // Under the limit reads fine (and a file exactly at the limit too).
+        assert_eq!(read_text_limited(&path, 4096).unwrap().len(), 4096);
+        assert_eq!(read_text_limited(&path, 8192).unwrap().len(), 4096);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_private_creates_owner_only_files() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secret.txt");
+        write_private(&path, b"s3cret").unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"s3cret");
     }
 
     /// Glue: a `--config` file lands in the produced `ServerConfig`, flags
