@@ -11,7 +11,9 @@ description = "Throwaway spike: does fastembed-rs (current ort) work on x86_64-p
 anyhow = "1"
 # Attempt 2: ort/download-binaries has no windows-gnu prebuilts (attempt 1 failed),
 # so load ONNX Runtime at runtime from onnxruntime.dll (ORT_DYLIB_PATH) instead.
-fastembed = { version = "7", default-features = false, features = [
+# Same <7.8 cap as crates/recall-core: fastembed 7.8 drops the
+# tokenizers/onig enablement this feature set relies on.
+fastembed = { version = ">=7, <7.8", default-features = false, features = [
     "ort-load-dynamic",
     "hf-hub-rustls-tls",
 ] }
