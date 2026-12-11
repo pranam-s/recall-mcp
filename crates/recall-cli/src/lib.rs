@@ -816,6 +816,13 @@ pub async fn run() -> Result<()> {
                 ..RecallParams::default()
             };
             params.validate()?;
+            // Existence precheck before embedding the query.
+            {
+                let guard = store.lock().unwrap_or_else(|p| p.into_inner());
+                if guard.find_namespace(namespace)?.is_none() {
+                    anyhow::bail!("namespace not found: {namespace}");
+                }
+            }
             let query_embedding = embedder.embed(query);
             let hits = store.lock().unwrap_or_else(|p| p.into_inner()).recall(
                 namespace,
@@ -860,6 +867,17 @@ pub async fn run() -> Result<()> {
                 source: None,
                 embedding: None,
             };
+            // Existence precheck before re-embedding.
+            if update.text.is_some() {
+                let exists = store
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get_memory(id)?
+                    .is_some();
+                if !exists {
+                    anyhow::bail!("memory not found: {id}");
+                }
+            }
             if let Some(t) = &update.text {
                 update.embedding = Some(recall_core::embed_for_write(embedder.as_ref(), t)?);
             }

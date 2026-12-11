@@ -85,6 +85,29 @@ pub async fn create_memory(
         ))
         .into());
     }
+    // Existence prechecks BEFORE embedding: a missing namespace or a
+    // duplicate caller-supplied id is a cheap store lookup, while inference
+    // can cost hundreds of milliseconds. Error precedence is unchanged (the
+    // insert would report the same errors, just later and expensively).
+    {
+        let namespace = body.namespace.trim().to_string();
+        let existing_id = body.id.clone();
+        state
+            .with_store_async(move |store| {
+                if store.find_namespace(&namespace)?.is_none() {
+                    return Err(RecallError::NamespaceNotFound(namespace));
+                }
+                if let Some(id) = &existing_id
+                    && store.get_memory(id)?.is_some()
+                {
+                    return Err(RecallError::InvalidInput(format!(
+                        "memory id already exists: {id}"
+                    )));
+                }
+                Ok(())
+            })
+            .await?;
+    }
     // Embed here when the caller did not supply a vector (imports pass their
     // own). Write-path helper: an embedder failure is a server error, never
     // a stored empty vector or a client-side validation error.
@@ -212,6 +235,19 @@ pub async fn update_memory(
         pinned: body.pinned,
         embedding: None,
     };
+    // Existence precheck before re-embedding: an unknown id is a cheap
+    // lookup; inference is not.
+    if update.text.is_some() {
+        let id_for_lookup = id.clone();
+        state
+            .with_store_async(move |store| {
+                if store.get_memory(&id_for_lookup)?.is_none() {
+                    return Err(RecallError::MemoryNotFound(id_for_lookup));
+                }
+                Ok(())
+            })
+            .await?;
+    }
     // Re-embed when the text changes (same policy as create).
     if let Some(text) = &update.text {
         let embedding = state.embed_write_async(text.clone()).await?;
@@ -279,6 +315,18 @@ pub async fn recall(
     }
     params.validate().map_err(HttpError)?;
 
+    // Namespace existence precheck before embedding the query.
+    {
+        let namespace = body.namespace.clone();
+        state
+            .with_store_async(move |store| {
+                if store.find_namespace(&namespace)?.is_none() {
+                    return Err(RecallError::NamespaceNotFound(namespace));
+                }
+                Ok(())
+            })
+            .await?;
+    }
     let query_embedding = state.embed_async(body.query.clone()).await?;
     let namespace = body.namespace.clone();
     let query = body.query;
@@ -521,5 +569,134 @@ mod tests {
         let hits = value.as_array().expect("recall returns a hit array");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0]["text"], "deploy the payments service");
+    }
+
+    struct CountingEmbedder {
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl recall_core::Embedder for CountingEmbedder {
+        fn dimensions(&self) -> usize {
+            256
+        }
+        fn name(&self) -> &'static str {
+            "counting-test"
+        }
+        fn embed(&self, _text: &str) -> Vec<f32> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            vec![0.0; 256]
+        }
+    }
+
+    fn counting_state() -> (AppState, Arc<std::sync::atomic::AtomicUsize>) {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let embedder: Arc<dyn recall_core::Embedder> = Arc::new(CountingEmbedder {
+            calls: calls.clone(),
+        });
+        (state_with(embedder), calls)
+    }
+
+    fn embed_calls(calls: &Arc<std::sync::atomic::AtomicUsize>) -> usize {
+        calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn create_with_missing_namespace_skips_embedding() {
+        let (state, calls) = counting_state();
+        let mut body = new_memory("hello world");
+        body.namespace = "nope".into();
+        let err = create_memory(State(state), Query(OutputQuery::default()), ApiJson(body))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err.0, RecallError::NamespaceNotFound(_)),
+            "got: {:?}",
+            err.0
+        );
+        assert_eq!(
+            embed_calls(&calls),
+            0,
+            "no inference for a missing namespace"
+        );
+    }
+
+    #[tokio::test]
+    async fn create_with_duplicate_id_skips_embedding() {
+        let (state, calls) = counting_state();
+        state
+            .with_store_async(|store| {
+                store.create_namespace("w")?;
+                store.insert_memory(&NewMemory {
+                    id: Some("fixed-id".into()),
+                    ..new_memory("already here")
+                })
+            })
+            .await
+            .unwrap();
+        let mut body = new_memory("hello world");
+        body.id = Some("fixed-id".into());
+        let err = create_memory(State(state), Query(OutputQuery::default()), ApiJson(body))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err.0, RecallError::InvalidInput(_)),
+            "got: {:?}",
+            err.0
+        );
+        assert_eq!(embed_calls(&calls), 0, "no inference for a duplicate id");
+    }
+
+    #[tokio::test]
+    async fn update_with_missing_id_skips_embedding() {
+        let (state, calls) = counting_state();
+        let err = update_memory(
+            State(state),
+            Path("missing-id".into()),
+            Query(OutputQuery::default()),
+            ApiJson(UpdateMemoryRequest {
+                text: Some("rewritten text".into()),
+                tags: None,
+                source: None,
+                pinned: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err.0, RecallError::MemoryNotFound(_)),
+            "got: {:?}",
+            err.0
+        );
+        assert_eq!(embed_calls(&calls), 0, "no inference for a missing id");
+    }
+
+    #[tokio::test]
+    async fn recall_with_missing_namespace_skips_embedding() {
+        let (state, calls) = counting_state();
+        let err = recall(
+            State(state),
+            Query(OutputQuery::default()),
+            ApiJson(RecallRequest {
+                namespace: "nope".into(),
+                query: "payments".into(),
+                k: None,
+                tau_days: None,
+                weights: None,
+                pinned_boost: None,
+                tags: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err.0, RecallError::NamespaceNotFound(_)),
+            "got: {:?}",
+            err.0
+        );
+        assert_eq!(
+            embed_calls(&calls),
+            0,
+            "no inference for a missing namespace"
+        );
     }
 }

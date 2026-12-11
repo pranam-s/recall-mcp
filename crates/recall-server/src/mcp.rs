@@ -213,6 +213,20 @@ impl RecallTools {
         }
         tool_params.tags = params.tags;
         tool_params.validate().map_err(Self::domain_err)?;
+        // Existence precheck before embedding the query: a missing
+        // namespace is a cheap lookup, inference is not.
+        {
+            let namespace = params.namespace.clone();
+            self.state
+                .with_store_async(move |store| {
+                    if store.find_namespace(&namespace)?.is_none() {
+                        return Err(recall_core::RecallError::NamespaceNotFound(namespace));
+                    }
+                    Ok(())
+                })
+                .await
+                .map_err(Self::domain_err)?;
+        }
         let query_embedding = self
             .state
             .embed_async(params.query.clone())
@@ -288,6 +302,20 @@ impl RecallTools {
             source: None,
             embedding: None,
         };
+        // Existence precheck before re-embedding: an unknown id is a cheap
+        // lookup; inference is not.
+        if update.text.is_some() {
+            let id_for_lookup = params.id.clone();
+            self.state
+                .with_store_async(move |store| {
+                    if store.get_memory(&id_for_lookup)?.is_none() {
+                        return Err(recall_core::RecallError::MemoryNotFound(id_for_lookup));
+                    }
+                    Ok(())
+                })
+                .await
+                .map_err(Self::domain_err)?;
+        }
         if let Some(text) = &update.text {
             let embedding = self
                 .state
@@ -573,6 +601,82 @@ mod tests {
         assert!(
             guard.find_namespace("stray-test").unwrap().is_none(),
             "namespace creation must roll back with the failed insert"
+        );
+    }
+
+    struct CountingEmbedder {
+        calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl recall_core::Embedder for CountingEmbedder {
+        fn dimensions(&self) -> usize {
+            256
+        }
+        fn name(&self) -> &'static str {
+            "counting-test"
+        }
+        fn embed(&self, _text: &str) -> Vec<f32> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            vec![0.0; 256]
+        }
+    }
+
+    fn counting_tools() -> (RecallTools, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let embedder: std::sync::Arc<dyn recall_core::Embedder> =
+            std::sync::Arc::new(CountingEmbedder {
+                calls: calls.clone(),
+            });
+        let store =
+            recall_core::shared(recall_core::SqliteStore::open_in_memory().expect("in-memory db"));
+        (
+            RecallTools::new(AppState::new(store, embedder, None)),
+            calls,
+        )
+    }
+
+    #[tokio::test]
+    async fn recall_with_missing_namespace_skips_embedding() {
+        let (tools, calls) = counting_tools();
+        let err = tools
+            .recall(Parameters(RecallToolParams {
+                namespace: "nope".into(),
+                query: "payments".into(),
+                k: None,
+                tau_days: None,
+                pinned_boost: None,
+                tags: vec![],
+                format: None,
+                include_embedding: false,
+            }))
+            .await
+            .expect_err("missing namespace must fail");
+        assert_eq!(err.code.0, -32602, "got: {err:?}");
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "no inference for a missing namespace"
+        );
+    }
+
+    #[tokio::test]
+    async fn update_with_missing_id_skips_embedding() {
+        let (tools, calls) = counting_tools();
+        let err = tools
+            .update_memory(Parameters(UpdateMemoryParams {
+                id: "missing-id".into(),
+                text: Some("rewritten text".into()),
+                tags: None,
+                pinned: None,
+                include_embedding: false,
+            }))
+            .await
+            .expect_err("missing id must fail");
+        assert_eq!(err.code.0, -32602, "got: {err:?}");
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "no inference for a missing id"
         );
     }
 
