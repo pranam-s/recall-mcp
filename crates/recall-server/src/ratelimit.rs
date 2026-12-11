@@ -65,9 +65,12 @@ pub enum Admission {
     Limited { retry_after_secs: u64 },
 }
 
-/// Bucket identity: only a key that matches the configured API key gets its
-/// own bucket. Missing and invalid keys all share `anonymous`, so rotating
-/// forged keys cannot create unbounded state or dodge the limit.
+/// Bucket identity: only a request presenting the configured API key (in
+/// either header, alongside any bogus value in the other) gets the
+/// authenticated bucket. Missing and invalid keys all share `anonymous`,
+/// so rotating forged keys cannot create unbounded state or dodge the
+/// limit. The bucket name is a constant, never the secret itself: there is
+/// exactly one configured key, and map keys should not duplicate it.
 fn bucket_key(state: &crate::state::AppState, headers: &axum::http::HeaderMap) -> String {
     match &state.api_key {
         Some(expected)
@@ -75,7 +78,7 @@ fn bucket_key(state: &crate::state::AppState, headers: &axum::http::HeaderMap) -
                 .iter()
                 .any(|presented| crate::auth::keys_match(presented, expected)) =>
         {
-            expected.clone()
+            "authenticated".into()
         }
         _ => "anonymous".into(),
     }
@@ -261,7 +264,13 @@ mod tests {
         let state = test_state(Some("secret"));
         let mut headers = axum::http::HeaderMap::new();
         headers.insert("x-api-key", "secret".parse().unwrap());
-        assert_eq!(bucket_key(&state, &headers), "secret");
+        assert_eq!(bucket_key(&state, &headers), "authenticated");
+        // A bogus value in one header does not shadow a valid key in the
+        // other, for bucketing just as for authentication.
+        let mut mixed = axum::http::HeaderMap::new();
+        mixed.insert("x-api-key", "bogus".parse().unwrap());
+        mixed.insert("authorization", "Bearer secret".parse().unwrap());
+        assert_eq!(bucket_key(&state, &mixed), "authenticated");
         // Rotating forged keys all land in the anonymous bucket.
         for guess in ["guess-1", "guess-2", "guess-3"] {
             let mut forged = axum::http::HeaderMap::new();
