@@ -99,7 +99,7 @@ pub fn import(store: &dyn Store, data: &ExportData) -> Result<ImportReport> {
             s.get_or_create_namespace(&ns.name)?;
         }
         let after = s.list_namespaces()?;
-        report.namespaces_created = (after.len() - before.len()) as u64;
+        report.namespaces_created = after.len().saturating_sub(before.len()) as u64;
         for (memory, namespace) in &rows {
             if s.get_memory(&memory.id)?.is_some() {
                 report.memories_skipped += 1;

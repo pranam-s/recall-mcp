@@ -305,6 +305,30 @@ fn guard_embedder(
     Ok(status)
 }
 
+/// Import guard: run the embedder guard only when the target store already
+/// carries a stamped embedder identity or any memories. A fresh, empty,
+/// unstamped store must accept an import written by a different-dimension
+/// embedder as-is; guarding first would stamp the *current* embedder into
+/// it and then reject every imported vector on dimension mismatch.
+fn guard_embedder_for_import(
+    store: &SharedStore,
+    embedder_flag: Option<&str>,
+    allow_mismatch: bool,
+) -> Result<()> {
+    let (stamped, non_empty) = {
+        let guard = store.lock().unwrap_or_else(|p| p.into_inner());
+        (
+            guard.embedder_meta()?.is_some(),
+            guard.count_memories(None)? > 0,
+        )
+    };
+    if stamped || non_empty {
+        let embedder = resolve_embedder(embedder_flag)?;
+        guard_embedder(store, embedder.as_ref(), allow_mismatch)?;
+    }
+    Ok(())
+}
+
 /// Key from `RECALL_MCP_KEY` (64 hex chars) or a file path in
 /// `RECALL_MCP_KEY_FILE` whose contents are the 64-hex-char key. A malformed
 /// key is an error, never a silent fallback to plaintext.
@@ -994,8 +1018,7 @@ pub async fn run() -> Result<()> {
         }
         Command::Import { file } => {
             let store = open_store(&db)?;
-            let embedder = resolve_embedder(cli.embedder.as_deref())?;
-            guard_embedder(&store, embedder.as_ref(), allow_mismatch)?;
+            guard_embedder_for_import(&store, cli.embedder.as_deref(), allow_mismatch)?;
             let raw = read_text(file).with_context(|| format!("read {}", file.display()))?;
             let data: ExportData = serde_json::from_str(&raw)?;
             let report = import(&*store.lock().unwrap_or_else(|p| p.into_inner()), &data)?;
@@ -1173,6 +1196,50 @@ mod tests {
             err.root_cause().to_string().contains("unknown embedder"),
             "got: {err:#}"
         );
+    }
+
+    #[test]
+    fn import_guard_skips_a_fresh_unstamped_store() {
+        // Fresh + unstamped: the guard does not even resolve an embedder
+        // (an unknown name cannot fail it) and nothing gets stamped, so a
+        // different-dimension import is not blocked by a premature stamp.
+        let store = shared(SqliteStore::open_in_memory().unwrap());
+        guard_embedder_for_import(&store, Some("no-such-embedder"), false).unwrap();
+        let guard = store.lock().unwrap();
+        assert!(guard.embedder_meta().unwrap().is_none());
+    }
+
+    #[test]
+    fn import_guard_runs_when_the_store_is_nonempty_or_stamped() {
+        let store = shared(SqliteStore::open_in_memory().unwrap());
+        {
+            let guard = store.lock().unwrap();
+            guard.get_or_create_namespace("w").unwrap();
+            guard
+                .insert_memory(&NewMemory {
+                    namespace: "w".into(),
+                    text: "seed row".into(),
+                    tags: vec![],
+                    source: None,
+                    pinned: false,
+                    created_at: None,
+                    id: None,
+                    embedding: None,
+                })
+                .unwrap();
+        }
+        // Non-empty: the guard resolves (and here rejects) the embedder name.
+        assert!(guard_embedder_for_import(&store, Some("no-such-embedder"), false).is_err());
+        // Stamped-only (empty but stamped) also guards.
+        let stamped = shared(SqliteStore::open_in_memory().unwrap());
+        {
+            let guard = stamped.lock().unwrap();
+            guard
+                .check_embedder(&recall_core::HashEmbedder::new_256(), false)
+                .unwrap();
+        }
+        assert!(guard_embedder_for_import(&stamped, Some("hash"), false).is_ok());
+        assert!(guard_embedder_for_import(&stamped, Some("no-such-embedder"), false).is_err());
     }
 
     #[cfg(not(feature = "onnx"))]

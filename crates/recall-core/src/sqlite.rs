@@ -364,6 +364,14 @@ pub struct SqliteStore {
     /// reference into the cell can ever be held across a re-entrant borrow
     /// (writes invalidate *after* their SQL runs, never mid-scan).
     vector_cache: std::cell::RefCell<Option<PackedNamespace>>,
+    /// Set by `check_embedder(allow_mismatch = true)` when the operator has
+    /// explicitly accepted mixing vector spaces: the stamped-dimension
+    /// check in `ensure_embedding_dimensions` then stands down, so the
+    /// escape hatch actually admits different-dimension writes instead of
+    /// passing the open guard and failing every insert. `Cell` mirrors the
+    /// `RefCell` cache: `Send`-only store, all access serialized by the
+    /// owning mutex.
+    allow_dim_mismatch: std::cell::Cell<bool>,
 }
 
 /// RAII transaction guard: rolls back on drop unless committed, so a panic
@@ -506,6 +514,7 @@ impl SqliteStore {
             conn,
             key: None,
             vector_cache: std::cell::RefCell::new(None),
+            allow_dim_mismatch: std::cell::Cell::new(false),
         })
     }
 
@@ -519,6 +528,7 @@ impl SqliteStore {
             conn,
             key: Some(key.clone()),
             vector_cache: std::cell::RefCell::new(None),
+            allow_dim_mismatch: std::cell::Cell::new(false),
         };
         store.init_mode()?;
         store.finish_forensic_clean()?;
@@ -544,6 +554,7 @@ impl SqliteStore {
             conn,
             key,
             vector_cache: std::cell::RefCell::new(None),
+            allow_dim_mismatch: std::cell::Cell::new(false),
         };
         // Forensic hygiene for the in-place plaintext→keyed upgrade (AR-013):
         // while plaintext rows are rewritten, freed pages must be zero-filled
@@ -875,6 +886,12 @@ impl SqliteStore {
         let Some(embedding) = embedding else {
             return Ok(());
         };
+        // The operator explicitly allowed an embedder mismatch at open
+        // (`check_embedder` with the flag): mixed dimensions are the
+        // accepted consequence, so do not second-guess every write.
+        if self.allow_dim_mismatch.get() {
+            return Ok(());
+        }
         let expected = self
             .meta_get(META_EMBEDDER_DIMS)?
             .and_then(|value| value.parse::<usize>().ok());
@@ -1571,18 +1588,7 @@ impl Store for SqliteStore {
             name: embedder.name().to_string(),
             dimensions: embedder.dimensions(),
         };
-        let stored_fingerprint = self.meta_get(META_EMBEDDER_FINGERPRINT)?;
-        if let Some(stored_fingerprint) = stored_fingerprint {
-            let stored = EmbedderMeta {
-                name: self
-                    .meta_get(META_EMBEDDER_NAME)?
-                    .unwrap_or_else(|| "unknown".into()),
-                dimensions: self
-                    .meta_get(META_EMBEDDER_DIMS)?
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(0),
-                fingerprint: stored_fingerprint,
-            };
+        if let Some(stored) = self.embedder_meta()? {
             if stored.fingerprint == current.fingerprint {
                 return Ok(EmbedderStatus::Matched);
             }
@@ -1592,6 +1598,7 @@ impl Store for SqliteStore {
                     current = %current.fingerprint,
                     "embedder mismatch allowed: vectors from different embedders will be mixed"
                 );
+                self.allow_dim_mismatch.set(true);
                 return Ok(EmbedderStatus::MismatchAllowed { stored, current });
             }
             return Err(RecallError::InvalidInput(format!(
@@ -1625,6 +1632,7 @@ impl Store for SqliteStore {
                     current_dimensions = current.dimensions,
                     "legacy store dimension mismatch allowed by operator"
                 );
+                self.allow_dim_mismatch.set(true);
                 return Ok(EmbedderStatus::MismatchAllowed {
                     stored: EmbedderMeta {
                         fingerprint: format!("legacy@{stored_dimensions:?}"),
@@ -1646,6 +1654,22 @@ impl Store for SqliteStore {
         Ok(EmbedderStatus::AdoptedLegacy {
             stored_dimensions: stored_dimensions.first().copied(),
         })
+    }
+
+    fn embedder_meta(&self) -> Result<Option<EmbedderMeta>> {
+        let Some(fingerprint) = self.meta_get(META_EMBEDDER_FINGERPRINT)? else {
+            return Ok(None);
+        };
+        Ok(Some(EmbedderMeta {
+            fingerprint,
+            name: self
+                .meta_get(META_EMBEDDER_NAME)?
+                .unwrap_or_else(|| "unknown".into()),
+            dimensions: self
+                .meta_get(META_EMBEDDER_DIMS)?
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
+        }))
     }
 
     fn stats(&self) -> Result<Stats> {
@@ -3670,6 +3694,83 @@ mod tests {
             )
             .unwrap();
         assert!(updated.embedding.is_none());
+    }
+
+    #[test]
+    fn allow_mismatch_permits_different_dimension_inserts_and_updates() {
+        // Regression: the escape hatch passed the open guard but
+        // ensure_embedding_dimensions still rejected every
+        // different-dimension write, so a differing-dimension embedder
+        // could never actually be used.
+        let s = store();
+        ns(&s, "w");
+        s.check_embedder(&HashEmbedder::new_256(), false).unwrap();
+        let wrong = NewMemory {
+            embedding: Some(vec![0.1f32; 64]),
+            ..mem("w", "sixty four dims")
+        };
+        assert!(s.insert_memory(&wrong).is_err(), "strict guard rejects");
+        assert!(matches!(
+            s.check_embedder(&HashEmbedder::new(64).unwrap(), true)
+                .unwrap(),
+            EmbedderStatus::MismatchAllowed { .. }
+        ));
+        let inserted = s.insert_memory(&wrong).unwrap();
+        assert_eq!(inserted.embedding.as_deref().map(|v| v.len()), Some(64));
+        // Updates with the allowed differing dimension work too.
+        let updated = s
+            .update_memory(
+                &inserted.id,
+                &MemoryUpdate {
+                    embedding: Some(vec![0.2f32; 64]),
+                    ..MemoryUpdate::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(updated.embedding.as_deref().map(|v| v.len()), Some(64));
+    }
+
+    #[test]
+    fn embedder_meta_reports_the_stamp_and_none_before_it() {
+        let s = store();
+        assert!(s.embedder_meta().unwrap().is_none());
+        s.check_embedder(&HashEmbedder::new_256(), false).unwrap();
+        let meta = s.embedder_meta().unwrap().expect("stamped");
+        assert_eq!(meta.dimensions, 256);
+        assert_eq!(meta.fingerprint, "hash-256@256");
+        assert_eq!(meta.name, "hash-256");
+    }
+
+    #[test]
+    fn import_different_dim_into_fresh_store_succeeds() {
+        // A fresh unstamped store accepts an import written at another
+        // dimensionality (the guard must not stamp the current embedder
+        // first and then reject every imported vector).
+        let src = store();
+        ns(&src, "w");
+        let e64 = HashEmbedder::new(64).unwrap();
+        src.check_embedder(&e64, false).unwrap();
+        src.insert_memory(&NewMemory {
+            embedding: Some(e64.embed("portable note")),
+            ..mem("w", "portable note")
+        })
+        .unwrap();
+        let data = crate::export::export(&src).unwrap();
+
+        let dst = store();
+        assert!(dst.embedder_meta().unwrap().is_none());
+        let report = crate::export::import(&dst, &data).unwrap();
+        assert_eq!(report.memories_inserted, 1);
+        let stored = dst.list_memories(Some("w"), 10, 0).unwrap();
+        assert_eq!(stored[0].embedding.as_deref().map(|v| v.len()), Some(64));
+
+        // The same import into a store stamped at 256 dims without the
+        // escape hatch still fails atomically.
+        let stamped = store();
+        stamped
+            .check_embedder(&HashEmbedder::new_256(), false)
+            .unwrap();
+        assert!(crate::export::import(&stamped, &data).is_err());
     }
 
     // ---- Recall determinism and validation ----

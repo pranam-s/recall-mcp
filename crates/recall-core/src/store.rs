@@ -4,7 +4,7 @@
 //! Implementations are `Send` (rusqlite's `Connection` is not `Sync`), so
 //! cross-thread sharing goes through [`crate::SharedStore`] (`Arc<Mutex<dyn Store>>`).
 
-use crate::embed::{Embedder, EmbedderStatus};
+use crate::embed::{Embedder, EmbedderMeta, EmbedderStatus};
 use crate::error::Result;
 use crate::models::{Memory, MemoryUpdate, Namespace, NewMemory, RecallHit, RecallParams, Stats};
 
@@ -84,4 +84,13 @@ pub trait Store: Send {
         embedder: &dyn Embedder,
         allow_mismatch: bool,
     ) -> Result<EmbedderStatus>;
+
+    /// The embedder identity stamped in this store, when one has been
+    /// recorded ([`Store::check_embedder`] stamps empty stores and adopts
+    /// legacy ones). `None` means unstamped: a fresh store, or a legacy
+    /// store that was never guarded. The default keeps stores that do not
+    /// track embedder identity unguarded.
+    fn embedder_meta(&self) -> Result<Option<EmbedderMeta>> {
+        Ok(None)
+    }
 }
