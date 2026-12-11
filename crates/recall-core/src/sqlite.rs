@@ -634,13 +634,17 @@ impl SqliteStore {
                 .prepare("SELECT id, text FROM memories WHERE text LIKE 'enc:v1:%'")?;
             let rows =
                 stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-            rows.filter_map(|r| {
-                let (id, text) = r.ok()?;
-                // Prefix-bearing rows that fail the shape check are plaintext
-                // literals and stay untouched (same rule as the upgrade pass).
-                StoreKey::is_encrypted(&text).then_some((id, text))
-            })
-            .collect()
+            // Row errors propagate: silently dropping a row here would leave
+            // it sealed under the legacy key inside a migrated store.
+            let collected = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+            collected
+                .into_iter()
+                .filter(|(_, text)| {
+                    // Prefix-bearing rows that fail the shape check are plaintext
+                    // literals and stay untouched (same rule as the upgrade pass).
+                    StoreKey::is_encrypted(text)
+                })
+                .collect()
         };
         self.conn.execute_batch("BEGIN")?;
         let result = (|| -> Result<()> {
@@ -734,11 +738,15 @@ impl SqliteStore {
                 .prepare("SELECT id, text FROM memories WHERE text LIKE 'enc:v1:%'")?;
             let rows =
                 stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-            rows.filter_map(|r| {
-                let (id, text) = r.ok()?;
-                (!StoreKey::is_encrypted(&text)).then_some(id)
-            })
-            .collect()
+            // Row errors propagate so a bad row aborts the upgrade instead
+            // of being silently skipped and left behind in an undecryptable
+            // shape inside the encrypted store.
+            let collected = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+            collected
+                .into_iter()
+                .filter(|(_, text)| !StoreKey::is_encrypted(text))
+                .map(|(id, _text)| id)
+                .collect()
         };
         ids.extend(literal_ids);
         if ids.is_empty() {
@@ -2792,6 +2800,40 @@ mod tests {
                 .unwrap()
                 .len(),
             1
+        );
+    }
+
+    #[test]
+    fn keyed_upgrade_aborts_when_a_row_fails_to_decode() {
+        // Regression: the encrypt pass used filter_map(r.ok()) when scanning
+        // prefix-bearing rows, silently dropping a row whose text could not
+        // decode as UTF-8 and leaving it behind in the encrypted store. The
+        // upgrade must abort instead.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("badrow.db");
+        {
+            let s = SqliteStore::open(&path).unwrap();
+            let w = ns(&s, "w");
+            s.insert_memory(&mem("w", "perfectly fine row")).unwrap();
+            // A row whose text column holds invalid UTF-8 behind the
+            // ciphertext prefix: String decoding fails for this row.
+            let mut bad = b"enc:v1:".to_vec();
+            bad.extend_from_slice(&[0xFF, 0xFE]);
+            s.conn
+                .execute(
+                    "INSERT INTO memories (id, namespace_id, text, fts_tokens, tags, embedding, source, pinned, created_at, last_accessed_at)
+                     VALUES (?1, ?2, ?3, '', '[]', NULL, 'agent', 0, 1, 1)",
+                    params!["bad-utf8-row", w.id, bad],
+                )
+                .unwrap();
+        }
+        let key = StoreKey::from_hex(&"d3".repeat(32)).unwrap();
+        let err = SqliteStore::open_with_key(&path, &key)
+            .err()
+            .expect("corrupt row must abort the keyed upgrade");
+        assert!(
+            matches!(err, RecallError::Database(_)),
+            "expected a database error from the undecodable row, got: {err}"
         );
     }
 
