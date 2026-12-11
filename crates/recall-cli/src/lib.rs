@@ -272,8 +272,18 @@ fn open_store(db: &PathBuf) -> Result<SharedStore> {
 /// file must fail with an error instead of consuming unbounded memory.
 const MAX_CLI_TEXT_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
+/// Tighter bound for the small text inputs (serve config, key file): their
+/// legitimate contents are tiny, so a multi-megabyte file there is a wrong
+/// path, not a large store export. Transcripts and imports keep the
+/// generous bound above.
+const MAX_CLI_SMALL_TEXT_FILE_BYTES: u64 = 8 * 1024 * 1024;
+
 fn read_text(path: &PathBuf) -> Result<String> {
     read_text_limited(path, MAX_CLI_TEXT_FILE_BYTES)
+}
+
+fn read_small_text(path: &PathBuf) -> Result<String> {
+    read_text_limited(path, MAX_CLI_SMALL_TEXT_FILE_BYTES)
 }
 
 fn read_text_limited(path: &PathBuf, max_bytes: u64) -> Result<String> {
@@ -368,7 +378,7 @@ fn encryption_key() -> Result<Option<recall_core::crypto::StoreKey>> {
     } else {
         match std::env::var("RECALL_MCP_KEY_FILE") {
             Ok(path) if !path.trim().is_empty() => {
-                let text = read_text(&PathBuf::from(&path))
+                let text = read_small_text(&PathBuf::from(&path))
                     .with_context(|| format!("read RECALL_MCP_KEY_FILE {path}"))?;
                 Some(text)
             }
@@ -586,7 +596,8 @@ fn serve_config(
 ) -> Result<(recall_server::ServerConfig, String)> {
     let file: ServeConfigFile = match config_file {
         Some(path) => {
-            let raw = read_text(path).with_context(|| format!("read config {}", path.display()))?;
+            let raw =
+                read_small_text(path).with_context(|| format!("read config {}", path.display()))?;
             serde_json::from_str(&raw)
                 .with_context(|| format!("parse config {}", path.display()))?
         }
@@ -1426,6 +1437,22 @@ mod tests {
         // Under the limit reads fine (and a file exactly at the limit too).
         assert_eq!(read_text_limited(&path, 4096).unwrap().len(), 4096);
         assert_eq!(read_text_limited(&path, 8192).unwrap().len(), 4096);
+    }
+
+    #[test]
+    fn read_small_text_uses_the_tighter_cap() {
+        assert!(MAX_CLI_SMALL_TEXT_FILE_BYTES < MAX_CLI_TEXT_FILE_BYTES);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("small.txt");
+        std::fs::write(&path, "x".repeat(4096)).unwrap();
+        assert_eq!(read_small_text(&path).unwrap().len(), 4096);
+        std::fs::write(
+            &path,
+            "x".repeat((MAX_CLI_SMALL_TEXT_FILE_BYTES + 1) as usize),
+        )
+        .unwrap();
+        let err = read_small_text(&path).unwrap_err();
+        assert!(err.to_string().contains("read limit"), "got: {err}");
     }
 
     #[cfg(unix)]
