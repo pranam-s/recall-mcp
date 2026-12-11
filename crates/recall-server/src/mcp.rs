@@ -108,7 +108,18 @@ impl RecallTools {
     }
 
     fn tool_json(value: impl serde::Serialize) -> Result<CallToolResult, McpError> {
-        Ok(CallToolResult::success(vec![ContentBlock::json(value)?]))
+        match ContentBlock::json(value) {
+            Ok(block) => Ok(CallToolResult::success(vec![block])),
+            Err(e) => Err(Self::sanitized_internal(&e.to_string())),
+        }
+    }
+
+    /// Internal faults are logged with detail but sanitized on the wire:
+    /// database, driver, and embedder messages can carry paths or payloads
+    /// that must not leak to MCP clients (mirrors the REST error contract).
+    fn sanitized_internal(detail: &str) -> McpError {
+        tracing::error!(error = %detail, "internal MCP error");
+        McpError::internal_error("internal server error", None)
     }
 
     fn domain_err(e: recall_core::RecallError) -> McpError {
@@ -118,10 +129,11 @@ impl RecallTools {
             // to HTTP 404 on the REST side) — never an internal error.
             recall_core::RecallError::InvalidInput(_)
             | recall_core::RecallError::NamespaceNotFound(_)
-            | recall_core::RecallError::MemoryNotFound(_) => {
+            | recall_core::RecallError::MemoryNotFound(_)
+            | recall_core::RecallError::DuplicateNamespace(_) => {
                 McpError::invalid_params(e.to_string(), None)
             }
-            _ => McpError::internal_error(e.to_string(), None),
+            _ => Self::sanitized_internal(&e.to_string()),
         }
     }
 }
@@ -385,7 +397,7 @@ impl RecallTools {
             crate::capture::prepare(embedder.as_ref(), &params)
         })
         .await
-        .map_err(|e| McpError::internal_error(format!("capture task failed: {e}"), None))?
+        .map_err(|e| Self::sanitized_internal(&format!("capture task failed: {e}")))?
         .map_err(Self::domain_err)?;
         let namespace = prepared.namespace.clone();
         let captured = self
@@ -397,10 +409,10 @@ impl RecallTools {
         if include_memories {
             let memories = if include_embedding {
                 serde_json::to_value(&captured)
-                    .map_err(|e| McpError::internal_error(e.to_string(), None))?
+                    .map_err(|e| Self::sanitized_internal(&e.to_string()))?
             } else {
                 serde_json::to_value(captured.iter().map(CompactMemory::from).collect::<Vec<_>>())
-                    .map_err(|e| McpError::internal_error(e.to_string(), None))?
+                    .map_err(|e| Self::sanitized_internal(&e.to_string()))?
             };
             Self::tool_json(serde_json::json!({
                 "namespace": summary.namespace,
@@ -522,6 +534,7 @@ mod tests {
         for e in [
             RecallError::NamespaceNotFound("w".into()),
             RecallError::MemoryNotFound("m".into()),
+            RecallError::DuplicateNamespace("w".into()),
             RecallError::InvalidInput("bad".into()),
         ] {
             let err = RecallTools::domain_err(e);
@@ -530,8 +543,12 @@ mod tests {
                 "caller-fixable errors map to invalid params: {err:?}"
             );
         }
-        let internal = RecallTools::domain_err(RecallError::Io(std::io::Error::other("db down")));
+        let internal = RecallTools::domain_err(RecallError::Io(std::io::Error::other(
+            "db down at /secret/path",
+        )));
         assert_eq!(internal.code.0, -32603, "real faults stay internal errors");
+        assert_eq!(internal.message, "internal server error");
+        assert!(!internal.message.contains("db down"));
     }
 
     #[tokio::test]

@@ -69,9 +69,13 @@ pub enum Admission {
 /// own bucket. Missing and invalid keys all share `anonymous`, so rotating
 /// forged keys cannot create unbounded state or dodge the limit.
 fn bucket_key(state: &crate::state::AppState, headers: &axum::http::HeaderMap) -> String {
-    match (&state.api_key, crate::auth::presented_key(headers)) {
-        (Some(expected), Some(presented)) if crate::auth::keys_match(&presented, expected) => {
-            presented
+    match &state.api_key {
+        Some(expected)
+            if crate::auth::presented_keys(headers)
+                .iter()
+                .any(|presented| crate::auth::keys_match(presented, expected)) =>
+        {
+            expected.clone()
         }
         _ => "anonymous".into(),
     }

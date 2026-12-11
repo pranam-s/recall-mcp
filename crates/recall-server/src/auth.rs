@@ -14,23 +14,34 @@ use subtle::ConstantTimeEq;
 use crate::error::unauthorized;
 use crate::state::AppState;
 
-/// Extract the presented key from `Authorization: Bearer` or `X-API-Key`.
-pub fn presented_key(headers: &axum::http::HeaderMap) -> Option<String> {
+/// Every key presented on the request, from `X-API-Key` and/or
+/// `Authorization: Bearer`. Both headers are collected so a bogus value in
+/// one can never shadow a valid key in the other: authentication accepts
+/// the request when ANY presented candidate matches.
+pub fn presented_keys(headers: &axum::http::HeaderMap) -> Vec<String> {
+    let mut keys = Vec::new();
     if let Some(value) = headers.get("x-api-key").and_then(|v| v.to_str().ok()) {
         let trimmed = value.trim();
         if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
+            keys.push(trimmed.to_string());
         }
     }
-    let auth = headers.get("authorization").and_then(|v| v.to_str().ok())?;
-    let (scheme, key) = auth.split_once(' ')?;
-    if scheme.eq_ignore_ascii_case("bearer") {
+    if let Some(auth) = headers.get("authorization").and_then(|v| v.to_str().ok())
+        && let Some((scheme, key)) = auth.split_once(' ')
+        && scheme.eq_ignore_ascii_case("bearer")
+    {
         let trimmed = key.trim();
         if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
+            keys.push(trimmed.to_string());
         }
     }
-    None
+    keys
+}
+
+/// The first presented key (`X-API-Key` wins), for callers that only need
+/// one candidate for bucketing/logging.
+pub fn presented_key(headers: &axum::http::HeaderMap) -> Option<String> {
+    presented_keys(headers).into_iter().next()
 }
 
 /// Constant-time byte comparison (subtle `ConstantTimeEq`), so a forged key
@@ -48,10 +59,15 @@ pub async fn require_api_key(
     let Some(expected) = &state.api_key else {
         return next.run(request).await;
     };
-    match presented_key(request.headers()) {
-        Some(presented) if keys_match(&presented, expected) => next.run(request).await,
-        Some(_) => unauthorized("invalid API key"),
-        None => unauthorized("missing API key"),
+    let keys = presented_keys(request.headers());
+    // Any presented candidate may authenticate; each comparison is
+    // constant-time (see `keys_match`).
+    if keys.iter().any(|presented| keys_match(presented, expected)) {
+        next.run(request).await
+    } else if keys.is_empty() {
+        unauthorized("missing API key")
+    } else {
+        unauthorized("invalid API key")
     }
 }
 
@@ -78,6 +94,29 @@ mod tests {
         assert_eq!(presented_key(&h), None, "non-bearer scheme is ignored");
         h.insert("authorization", "Bearer  ".parse().unwrap());
         assert_eq!(presented_key(&h), None, "blank bearer is ignored");
+    }
+
+    #[test]
+    fn either_header_may_match_even_when_the_other_is_bogus() {
+        let mut h = axum::http::HeaderMap::new();
+        h.insert("x-api-key", "bogus".parse().unwrap());
+        h.insert("authorization", "Bearer secret".parse().unwrap());
+        let keys = presented_keys(&h);
+        assert_eq!(keys, vec!["bogus".to_string(), "secret".to_string()]);
+        assert!(
+            keys.iter().any(|k| keys_match(k, "secret")),
+            "valid Bearer must not be shadowed by a bogus X-API-Key"
+        );
+        // Mirror image: bogus Bearer, valid X-API-Key.
+        h.insert("x-api-key", "secret".parse().unwrap());
+        h.insert("authorization", "Bearer bogus".parse().unwrap());
+        let keys = presented_keys(&h);
+        assert!(keys.iter().any(|k| keys_match(k, "secret")));
+        // Neither matches.
+        h.insert("x-api-key", "nope".parse().unwrap());
+        h.insert("authorization", "Bearer nope2".parse().unwrap());
+        let keys = presented_keys(&h);
+        assert!(!keys.iter().any(|k| keys_match(k, "secret")));
     }
 
     #[test]
