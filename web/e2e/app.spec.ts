@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { expectAxeClean } from "./axe";
 
 test.describe("Recall-MCP UI", () => {
   test("create memory, recall it, inspect the score breakdown", async ({ page }) => {
@@ -55,13 +55,7 @@ test.describe("Recall-MCP UI", () => {
     const firstLink = page.getByRole("link", { name: "Connection" });
     await expect(firstLink).toBeFocused();
 
-    const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-      .analyze();
-    expect(
-      results.violations.map((v) => `${v.id} (${v.nodes.length} nodes)`),
-      JSON.stringify(results.violations, null, 2),
-    ).toEqual([]);
+    await expectAxeClean(page);
   });
 
   test("browse memories with server-driven pagination", async ({ page, request }) => {
@@ -184,13 +178,7 @@ test.describe("Recall-MCP UI", () => {
     await expect(raw).toContainText("# TYPE recall_requests_total counter");
 
     // The expanded metrics surface stays axe-clean.
-    const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-      .analyze();
-    expect(
-      results.violations.map((v) => `${v.id} (${v.nodes.length} nodes)`),
-      JSON.stringify(results.violations, null, 2),
-    ).toEqual([]);
+    await expectAxeClean(page);
   });
 
   test("stats shows the embedder identity", async ({ page }) => {
@@ -231,6 +219,8 @@ test.describe("Recall-MCP UI", () => {
     await deleteButton.click();
     const dialog = page.getByRole("dialog", { name: "Delete this memory?" });
     await expect(dialog).toBeVisible();
+    // The open native dialog is part of the accessibility surface too.
+    await expectAxeClean(page);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
     await expect(deleteButton).toBeFocused();
