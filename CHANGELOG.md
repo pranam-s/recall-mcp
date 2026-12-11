@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
   REST behavior.
 - `server.json` no longer lists an OCI package for an image that is not
   published.
+- Security lockfile patches in both locks: cookie 0.18.3, url 2.5.9 (with
+  form_urlencoded 1.2.3), serde_json 1.0.157, serde/serde_core/serde_derive
+  1.0.230, and pin-project-lite 0.2.19.
 
 ## [0.5.0] - 2026-11-08
 

@@ -3,8 +3,12 @@
 #
 # RUSTSEC-2024-0436: `paste` is unmaintained. It is a transitive build-time
 # dependency of fastembed's tokenizers stack; there is no upstream fix and no
-# known vulnerability. Reviewed 2026-11-08; re-review at the next dependency
+# known vulnerability. Reviewed 2026-12-11; re-review at the next dependency
 # bump.
+# RUSTSEC-2026-0543: `chrono` is unmaintained. It is transitive via
+# rmcp/schemars; there is no upstream fix. Reviewed 2026-12-11; re-review on
+# the next rmcp/schemars bump.
 
 [advisories.ignore]
-RUSTSEC-2024-0436 = "unmaintained build-time transitive dependency (paste via fastembed/tokenizers); no fix, not a vulnerability; reviewed 2026-11-08"
+RUSTSEC-2024-0436 = "unmaintained build-time transitive dependency (paste via fastembed/tokenizers); no fix, not a vulnerability; reviewed 2026-12-11"
+RUSTSEC-2026-0543 = "unmaintained transitive dependency (chrono via rmcp/schemars); no fix, not a vulnerability; reviewed 2026-12-11"

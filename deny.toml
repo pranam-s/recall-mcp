@@ -12,10 +12,12 @@ targets = [
 
 [advisories]
 version = 2
-# The only non-vulnerability warning kept: `paste` is unmaintained but has no
-# fix and no known vulnerability; it is a transitive build-time dependency of
-# fastembed's tokenizers stack. Reviewed 2026-11-08.
-ignore = ["RUSTSEC-2024-0436"]
+# Non-vulnerability warnings kept: `paste` is unmaintained but has no fix and
+# no known vulnerability; it is a transitive build-time dependency of
+# fastembed's tokenizers stack. `chrono` is unmaintained with no fix; it is
+# transitive via rmcp/schemars. Reviewed 2026-12-11; re-review both on the
+# next rmcp/fastembed bump.
+ignore = ["RUSTSEC-2024-0436", "RUSTSEC-2026-0543"]
 yanked = "deny"
 
 [licenses]
