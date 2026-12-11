@@ -3,6 +3,7 @@
 
 use crate::error::{RecallError, Result};
 use crate::util::{fnv1a64, tokenize};
+use crate::validation::MAX_EMBEDDING_DIMS;
 
 /// Stable identity of the embedder that wrote a store's vectors.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,12 +70,20 @@ impl HashEmbedder {
         Self { dim: 256 }
     }
 
-    /// Custom dimensionality; must be non-zero.
+    /// Custom dimensionality; must be non-zero and at most
+    /// [`MAX_EMBEDDING_DIMS`] (the same cap the store enforces on every
+    /// embedding, so construction can never allocate a vector the store
+    /// would reject).
     pub fn new(dim: usize) -> Result<Self> {
         if dim == 0 {
             return Err(RecallError::InvalidInput(
                 "embedding dimension must be > 0".into(),
             ));
+        }
+        if dim > MAX_EMBEDDING_DIMS {
+            return Err(RecallError::InvalidInput(format!(
+                "embedding dimension must be at most {MAX_EMBEDDING_DIMS}"
+            )));
         }
         Ok(Self { dim })
     }
@@ -92,6 +101,12 @@ impl Embedder for HashEmbedder {
     }
 
     fn name(&self) -> &'static str {
+        // Deliberately constant across dimensionalities: `name()` is part of
+        // every stored fingerprint (`hash-256@64`, ...), so making it
+        // dimension-aware would invalidate the embedder guard on existing
+        // stores until they re-stamp. The `@dims` suffix already
+        // disambiguates vector spaces. Renaming to e.g. `hash` is deferred
+        // to a release-noted migration.
         "hash-256"
     }
 
@@ -249,6 +264,23 @@ mod tests {
         assert_eq!(HashEmbedder::new(64).expect("64 dims").dimensions(), 64);
         let err = HashEmbedder::new(0).unwrap_err();
         assert!(err.to_string().contains("dimension must be > 0"));
+    }
+
+    #[test]
+    fn dim_above_core_cap_is_rejected_and_name_stays_stable() {
+        let err = HashEmbedder::new(MAX_EMBEDDING_DIMS + 1).unwrap_err();
+        assert!(err.to_string().contains("at most"), "{err}");
+        assert_eq!(
+            HashEmbedder::new(MAX_EMBEDDING_DIMS)
+                .expect("cap dim")
+                .dimensions(),
+            MAX_EMBEDDING_DIMS
+        );
+        // name() is the constant "hash-256" at every dimensionality (stored
+        // fingerprints embed it); the @dims suffix disambiguates.
+        let e64 = HashEmbedder::new(64).unwrap();
+        assert_eq!(e64.name(), "hash-256");
+        assert_eq!(e64.fingerprint(), "hash-256@64");
     }
 
     #[test]
