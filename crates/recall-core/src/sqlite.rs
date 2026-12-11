@@ -988,10 +988,22 @@ impl Store for SqliteStore {
         }
         let id = new_id();
         let now = crate::unix_now();
-        self.conn.execute(
+        let inserted = self.conn.execute(
             "INSERT INTO namespaces (id, name, created_at) VALUES (?1, ?2, ?3)",
             params![id, name, now],
-        )?;
+        );
+        match inserted {
+            Ok(_) => {}
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                // Lost a cross-process create race between the find above
+                // and this insert: report the semantic duplicate, not a
+                // raw database error.
+                return Err(RecallError::DuplicateNamespace(name.to_string()));
+            }
+            Err(e) => return Err(e.into()),
+        }
         debug!(namespace = name, "created namespace");
         Ok(Namespace {
             id,
@@ -1004,7 +1016,16 @@ impl Store for SqliteStore {
         if let Some(existing) = self.find_namespace(name)? {
             return Ok(existing);
         }
-        self.create_namespace(name)
+        match self.create_namespace(name) {
+            Ok(ns) => Ok(ns),
+            Err(RecallError::DuplicateNamespace(_)) => {
+                // Another process/thread won the create race between our
+                // find and insert: refetch and return the winner's row.
+                self.find_namespace(name)?
+                    .ok_or_else(|| RecallError::DuplicateNamespace(name.trim().to_string()))
+            }
+            Err(e) => Err(e),
+        }
     }
 
     fn list_namespaces(&self) -> Result<Vec<Namespace>> {
@@ -1837,6 +1858,33 @@ mod tests {
         // get_or_create returns existing without error.
         assert_eq!(s.get_or_create_namespace("work").unwrap().id, w.id);
         assert_eq!(s.get_or_create_namespace("fresh").unwrap().name, "fresh");
+    }
+
+    #[test]
+    fn get_or_create_namespace_survives_create_races() {
+        // Cross-connection contention on one namespace: every caller must
+        // observe success (or a semantic DuplicateNamespace for plain
+        // create), never a raw database error from the lost race.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("race.db");
+        SqliteStore::open(&path).unwrap();
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let path = path.clone();
+            handles.push(std::thread::spawn(move || {
+                let s = SqliteStore::open(&path).unwrap();
+                for _ in 0..20 {
+                    s.get_or_create_namespace("contended").unwrap();
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        let s = SqliteStore::open(&path).unwrap();
+        let namespaces = s.list_namespaces().unwrap();
+        assert_eq!(namespaces.len(), 1);
+        assert_eq!(namespaces[0].name, "contended");
     }
 
     #[test]

@@ -74,6 +74,24 @@ pub struct StoreKey {
     mac_key: [u8; 32],
 }
 
+impl Drop for StoreKey {
+    fn drop(&mut self) {
+        // Best-effort scrub of the key material this type owns outright, so
+        // a dropped copy does not linger in freed memory. The AEAD cipher
+        // holds a derived subkey internally with no accessor, so it cannot
+        // be scrubbed here; a full zeroize audit is deferred future work.
+        // Volatile writes keep the optimizer from deleting the scrub as
+        // dead stores. SAFETY: the pointers are to this value's own fields
+        // and stay valid for the duration of drop.
+        for byte in &mut self.master {
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+        for byte in &mut self.mac_key {
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+    }
+}
+
 impl StoreKey {
     /// Build from exactly 32 raw master bytes; subkeys are derived.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {

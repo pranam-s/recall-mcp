@@ -187,6 +187,24 @@ impl Embedder for OpenAIEmbedder {
     }
 }
 
+/// Read at most `max_bytes` from `reader`, failing if the body is larger.
+/// Reads at most `max_bytes + 1` so an oversized body is detected without
+/// buffering it whole.
+fn read_capped<R: std::io::Read>(reader: R, max_bytes: u64) -> Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut buf = Vec::new();
+    reader
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| RecallError::Embedder(e.to_string()))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(RecallError::Embedder(format!(
+            "response body exceeds {max_bytes} bytes"
+        )));
+    }
+    Ok(buf)
+}
+
 impl OpenAIEmbedder {
     fn embed_checked(&self, text: &str) -> Result<Vec<f32>> {
         let response = self
@@ -198,9 +216,15 @@ impl OpenAIEmbedder {
             .send()
             .map_err(|e| RecallError::Embedder(e.to_string()))?;
         let status = response.status();
-        let body = response
-            .text()
-            .map_err(|e| RecallError::Embedder(e.to_string()))?;
+        // Cap the response body instead of reading unbounded: a
+        // misbehaving endpoint must not stream unlimited bytes into
+        // memory. 1 MiB is generous headroom over an 8192-dim embedding
+        // JSON (the core dimension cap).
+        const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
+        let buf = read_capped(response, MAX_RESPONSE_BYTES)?;
+        let body = String::from_utf8(buf).map_err(|e| {
+            RecallError::Embedder(format!("embeddings API response is not UTF-8: {e}"))
+        })?;
         if !status.is_success() {
             return Err(RecallError::Embedder(format!(
                 "embeddings API returned {status}"
@@ -213,6 +237,18 @@ impl OpenAIEmbedder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_capped_bounds_the_body() {
+        let under = std::io::Cursor::new(b"hello".to_vec());
+        assert_eq!(read_capped(under, 64).unwrap(), b"hello");
+        let exact = std::io::Cursor::new(vec![7u8; 64]);
+        assert_eq!(read_capped(exact, 64).unwrap().len(), 64);
+        let over = std::io::Cursor::new(vec![7u8; 65]);
+        let err = read_capped(over, 64).unwrap_err();
+        assert!(matches!(err, RecallError::Embedder(_)), "{err}");
+        assert!(err.to_string().contains("exceeds"), "{err}");
+    }
 
     #[test]
     fn constructor_requires_key_and_dims() {
