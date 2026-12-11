@@ -237,6 +237,35 @@ jobs:
           actionlint_bin="$(go env GOPATH)/bin/actionlint"
           "$actionlint_bin"
 
+  docker:
+    name: Docker build and smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -t recall-mcp:ci .
+      - name: Smoke test the binary
+        run: docker run --rm recall-mcp:ci --version
+      - name: Smoke test HTTP health
+        run: |
+          set -euo pipefail
+          docker run -d --name recall-smoke -p 8787:8787 recall-mcp:ci
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/healthz; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs recall-smoke || true
+          echo "container did not answer /healthz within 60s" >&2
+          exit 1
+      - name: Remove smoke container
+        if: always()
+        run: docker rm -f recall-smoke || true
+
   dependency-review:
     name: Dependency review
     if: github.event_name == 'pull_request'
@@ -265,6 +294,7 @@ jobs:
       - web
       - audit
       - actionlint
+      - docker
       - dependency-review
     runs-on: ubuntu-latest
     timeout-minutes: 5
