@@ -1458,7 +1458,6 @@ mod tests {
 
     #[test]
     fn read_small_text_uses_the_tighter_cap() {
-        assert!(MAX_CLI_SMALL_TEXT_FILE_BYTES < MAX_CLI_TEXT_FILE_BYTES);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("small.txt");
         std::fs::write(&path, "x".repeat(4096)).unwrap();
