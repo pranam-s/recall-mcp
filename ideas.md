@@ -59,6 +59,33 @@ registry login and an image push step. When one is published, add the OCI packag
 to `server.json` with the release tag and the Dockerfile's
 `io.modelcontextprotocol.server.name` label.
 
+## CI and release automation
+
+Runner pinning. The workflows run on the floating `ubuntu-latest`,
+`windows-latest`, and `macos-latest` labels. Pinning to specific runner
+images waits until the exact labels are verified against the hosted runners
+actually in use and a run on them has passed; an unverified label would
+break every workflow at once.
+
+ilammy/msvc-dev-cmd replacement. Windows jobs load the MSVC environment
+through that action, pinned by SHA. Replacing it waits until a run proves
+it broken or a maintained successor is verified the same way; the SHA pin
+limits exposure meanwhile.
+
+Docker base-image digests. The `Dockerfile` references its base images by
+tag. Digest pinning waits until digests are read from the registry after a
+successful build (never invented ahead of one), tied to the first published
+image.
+
+SBOM attestation. `cargo-cyclonedx` has no `--locked` switch, so the SBOM
+job generates from the untouched tag checkout and asserts `Cargo.lock` is
+unchanged. A separate SBOM attestation is deferred; the per-archive build
+provenance and `SHA256SUMS.txt` cover integrity today.
+
+Web UI in release archives. Archives deliberately omit the built UI today
+(see the README Web UI section); shipping `web/dist` inside them is an open
+packaging decision, not an oversight.
+
 ## Out of scope
 
 Multi-user auth and OAuth, TLS termination, and cloud sync. Recall-MCP is a
