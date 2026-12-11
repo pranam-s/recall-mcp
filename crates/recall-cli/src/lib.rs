@@ -407,6 +407,16 @@ fn print_stdout(text: &str) -> Result<()> {
     }
 }
 
+/// Write a warning line to stderr without panicking: `eprintln!` panics
+/// when the stderr write fails (e.g. a closed pipe), which must never
+/// mask the command that already did its work.
+fn print_stderr(text: &str) {
+    use std::io::Write as _;
+    let mut stderr = std::io::stderr().lock();
+    let _ = stderr.write_all(text.as_bytes());
+    let _ = stderr.flush();
+}
+
 fn print_json(value: serde_json::Value, pretty_flag: bool) -> Result<()> {
     // Compact when piped (one line, token-friendly), pretty on a terminal or
     // with --pretty.
@@ -458,15 +468,17 @@ fn write_private(path: &PathBuf, bytes: &[u8]) -> Result<()> {
         use std::io::Write as _;
         use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
         // Create with 0600 from the start: write-then-chmod leaves a race
-        // window where the secret is briefly group/world-readable. The
-        // explicit chmod afterwards also tightens a pre-existing file
-        // (creation mode only applies to new files).
+        // window where the secret is briefly group/world-readable. For a
+        // pre-existing file (creation mode does not apply) tighten via the
+        // open handle BEFORE writing any secret bytes, and again by path
+        // afterwards in case the path was replaced concurrently.
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
             .mode(0o600)
             .open(path)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         file.write_all(bytes)?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
         Ok(())
@@ -1122,18 +1134,18 @@ pub async fn run() -> Result<()> {
                     // success line (AR-021).
                     write_private(path, json.as_bytes())
                         .with_context(|| format!("write {}", path.display()))?;
-                    eprintln!(
+                    print_stderr(&format!(
                         "exported {} namespaces, {} memories to {} — WARNING: this file is \
-                         plaintext JSON and bypasses encryption at rest",
+                         plaintext JSON and bypasses encryption at rest\n",
                         data.namespaces.len(),
                         data.memories.len(),
                         path.display()
-                    );
+                    ));
                     Ok(())
                 }
                 None => {
-                    eprintln!(
-                        "WARNING: exporting plaintext JSON to stdout bypasses encryption at rest"
+                    print_stderr(
+                        "WARNING: exporting plaintext JSON to stdout bypasses encryption at rest\n",
                     );
                     print_stdout(&format!("{json}\n"))?;
                     Ok(())
@@ -1166,11 +1178,11 @@ pub async fn run() -> Result<()> {
             drop(guard);
             restrict_permissions(out)?;
             if !keyed {
-                eprintln!(
+                print_stderr(&format!(
                     "WARNING: this backup is a plaintext database copy; treat {} like the \
-                     original unencrypted store and store it accordingly",
+                     original unencrypted store and store it accordingly\n",
                     out.display()
-                );
+                ));
             }
             print_json(
                 serde_json::json!({
@@ -1437,6 +1449,11 @@ mod tests {
         // Under the limit reads fine (and a file exactly at the limit too).
         assert_eq!(read_text_limited(&path, 4096).unwrap().len(), 4096);
         assert_eq!(read_text_limited(&path, 8192).unwrap().len(), 4096);
+    }
+
+    #[test]
+    fn print_stderr_smoke_does_not_panic() {
+        print_stderr("warning smoke line\n");
     }
 
     #[test]
