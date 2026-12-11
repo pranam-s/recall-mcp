@@ -55,6 +55,35 @@ pub trait Embedder: Send + Sync {
     }
 }
 
+/// Embed `text` for a WRITE path (remember/create, update, capture).
+/// `embed` is infallible by trait contract, so embedder failures surface as
+/// an empty vector (OpenAI HTTP errors, ONNX inference errors) or a
+/// wrong-length vector (a misbehaving embedder). Persisting either would
+/// store a useless vector, and letting it reach validation surfaces a
+/// server fault as a client 400. Map both to [`RecallError::Embedder`].
+/// A zero vector of the declared length is NOT a failure: it is the
+/// documented result for empty text (hash embedder) and remains storable.
+/// Recall paths deliberately do not use this helper: there, an empty or
+/// zero query embedding degrades to keyword-only search instead of failing.
+pub fn embed_for_write(embedder: &dyn Embedder, text: &str) -> Result<Vec<f32>> {
+    let vector = embedder.embed(text);
+    if vector.is_empty() {
+        return Err(RecallError::Embedder(format!(
+            "embedder {:?} returned no embedding; refusing to store a memory without a vector",
+            embedder.name()
+        )));
+    }
+    if vector.len() != embedder.dimensions() {
+        return Err(RecallError::Embedder(format!(
+            "embedder {:?} returned {} dims but declares {}; refusing to store a mismatched vector",
+            embedder.name(),
+            vector.len(),
+            embedder.dimensions()
+        )));
+    }
+    Ok(vector)
+}
+
 /// Feature-hashing embedder: deterministic, offline, no model download (ADR-003).
 ///
 /// Each token is FNV-1a hashed to a bucket index and a sign; accumulated values
@@ -281,6 +310,53 @@ mod tests {
         let e64 = HashEmbedder::new(64).unwrap();
         assert_eq!(e64.name(), "hash-256");
         assert_eq!(e64.fingerprint(), "hash-256@64");
+    }
+
+    struct StubEmbedder {
+        dims: usize,
+        out: Vec<f32>,
+    }
+
+    impl Embedder for StubEmbedder {
+        fn dimensions(&self) -> usize {
+            self.dims
+        }
+        fn name(&self) -> &'static str {
+            "stub"
+        }
+        fn embed(&self, _text: &str) -> Vec<f32> {
+            self.out.clone()
+        }
+    }
+
+    #[test]
+    fn embed_for_write_rejects_empty_and_wrong_length_but_accepts_zero() {
+        let empty = StubEmbedder {
+            dims: 4,
+            out: vec![],
+        };
+        let err = embed_for_write(&empty, "hello").unwrap_err();
+        assert!(matches!(err, RecallError::Embedder(_)), "{err}");
+        let wrong = StubEmbedder {
+            dims: 4,
+            out: vec![0.0; 3],
+        };
+        assert!(matches!(
+            embed_for_write(&wrong, "hello").unwrap_err(),
+            RecallError::Embedder(_)
+        ));
+        let ok = StubEmbedder {
+            dims: 4,
+            out: vec![0.5; 4],
+        };
+        assert_eq!(embed_for_write(&ok, "hello").unwrap(), vec![0.5; 4]);
+        // A zero vector of the declared length (hash embedder on empty
+        // text) is a legitimate embedding, not a failure.
+        let zero = StubEmbedder {
+            dims: 4,
+            out: vec![0.0; 4],
+        };
+        assert_eq!(embed_for_write(&zero, "").unwrap().len(), 4);
     }
 
     #[test]

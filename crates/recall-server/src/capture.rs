@@ -2,7 +2,7 @@
 //! and the MCP `capture` tool: one request type, one chunking/embedding
 //! pipeline, one storage path — REST and MCP cannot drift.
 
-use recall_core::{Embedder, Memory, NewMemory, RecallError, Store};
+use recall_core::{Embedder, Memory, NewMemory, RecallError, Store, embed_for_write};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -85,7 +85,7 @@ pub fn prepare(
             }
             memories.push(NewMemory {
                 namespace: body.namespace.trim().to_string(),
-                embedding: Some(embedder.embed(&chunk)),
+                embedding: Some(embed_for_write(embedder, &chunk)?),
                 text: chunk,
                 tags,
                 source: Some("capture".into()),
@@ -128,6 +128,19 @@ pub fn commit(store: &dyn Store, prepared: &PreparedCapture) -> Result<Vec<Memor
 mod tests {
     use super::*;
 
+    struct EmptyEmbedder;
+    impl Embedder for EmptyEmbedder {
+        fn dimensions(&self) -> usize {
+            4
+        }
+        fn name(&self) -> &'static str {
+            "empty-test"
+        }
+        fn embed(&self, _text: &str) -> Vec<f32> {
+            Vec::new()
+        }
+    }
+
     struct ZeroEmbedder;
     impl Embedder for ZeroEmbedder {
         fn dimensions(&self) -> usize {
@@ -165,5 +178,27 @@ mod tests {
             .to_string();
         assert!(err.contains("chunks"), "{err}");
         assert!(err.contains("2000"), "{err}");
+    }
+
+    #[test]
+    fn prepare_rejects_when_the_embedder_returns_no_vector() {
+        // Write path: an embedder failure (empty vector) must abort the
+        // capture instead of storing chunk memories without usable vectors.
+        let body = CaptureRequest {
+            namespace: "w".into(),
+            transcript: vec![CaptureMessage {
+                role: None,
+                content: "hello capture world".into(),
+                at: None,
+            }],
+            tags: vec![],
+            max_chunk_chars: None,
+            include_memories: false,
+            include_embedding: false,
+        };
+        let err = prepare(&EmptyEmbedder, &body)
+            .err()
+            .expect("empty embedding must fail the capture");
+        assert!(matches!(err, RecallError::Embedder(_)), "{err}");
     }
 }

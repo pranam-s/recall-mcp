@@ -141,7 +141,7 @@ impl RecallTools {
         let namespace = params.namespace.trim().to_string();
         let embedding = self
             .state
-            .embed_async(params.text.clone())
+            .embed_write_async(params.text.clone())
             .await
             .map_err(Self::domain_err)?;
         recall_core::validation::validate_embedding(Some(&embedding)).map_err(Self::domain_err)?;
@@ -282,7 +282,7 @@ impl RecallTools {
         if let Some(text) = &update.text {
             let embedding = self
                 .state
-                .embed_async(text.clone())
+                .embed_write_async(text.clone())
                 .await
                 .map_err(Self::domain_err)?;
             update.embedding = Some(embedding);

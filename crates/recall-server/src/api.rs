@@ -85,9 +85,11 @@ pub async fn create_memory(
         ))
         .into());
     }
-    // Embed here when the caller did not supply a vector (imports pass their own).
+    // Embed here when the caller did not supply a vector (imports pass their
+    // own). Write-path helper: an embedder failure is a server error, never
+    // a stored empty vector or a client-side validation error.
     if body.embedding.is_none() {
-        let embedding = state.embed_async(body.text.clone()).await?;
+        let embedding = state.embed_write_async(body.text.clone()).await?;
         validation::validate_embedding(Some(&embedding))?;
         body.embedding = Some(embedding);
     }
@@ -212,7 +214,7 @@ pub async fn update_memory(
     };
     // Re-embed when the text changes (same policy as create).
     if let Some(text) = &update.text {
-        let embedding = state.embed_async(text.clone()).await?;
+        let embedding = state.embed_write_async(text.clone()).await?;
         validation::validate_embedding(Some(&embedding))?;
         update.embedding = Some(embedding);
     }
@@ -395,4 +397,129 @@ pub async fn capture(
         serde_json::to_value(summary)?
     };
     Ok((StatusCode::CREATED, Json(payload)).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// Embedder whose every call fails the way OpenAI/ONNX failures surface
+    /// through the infallible trait: an empty vector.
+    struct EmptyEmbedder;
+
+    impl recall_core::Embedder for EmptyEmbedder {
+        fn dimensions(&self) -> usize {
+            256
+        }
+        fn name(&self) -> &'static str {
+            "empty-test"
+        }
+        fn embed(&self, _text: &str) -> Vec<f32> {
+            Vec::new()
+        }
+    }
+
+    fn state_with(embedder: Arc<dyn recall_core::Embedder>) -> AppState {
+        let store =
+            recall_core::shared(recall_core::SqliteStore::open_in_memory().expect("in-memory db"));
+        AppState::new(store, embedder, None)
+    }
+
+    fn new_memory(text: &str) -> NewMemory {
+        NewMemory {
+            namespace: "w".into(),
+            text: text.into(),
+            tags: vec![],
+            source: None,
+            pinned: false,
+            created_at: None,
+            id: None,
+            embedding: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn create_with_failing_embedder_is_an_embedder_error_not_a_client_error() {
+        let state = state_with(Arc::new(EmptyEmbedder));
+        state
+            .with_store_async(|store| store.create_namespace("w"))
+            .await
+            .unwrap();
+        let err = create_memory(
+            State(state),
+            Query(OutputQuery::default()),
+            ApiJson(new_memory("hello world")),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err.0, RecallError::Embedder(_)),
+            "write path must surface the embedder failure: {:?}",
+            err.0
+        );
+    }
+
+    #[tokio::test]
+    async fn update_with_failing_embedder_is_an_embedder_error() {
+        let state = state_with(Arc::new(EmptyEmbedder));
+        let memory = state
+            .with_store_async(|store| {
+                store.create_namespace("w")?;
+                store.insert_memory(&new_memory("original text"))
+            })
+            .await
+            .unwrap();
+        let err = update_memory(
+            State(state),
+            Path(memory.id.clone()),
+            Query(OutputQuery::default()),
+            ApiJson(UpdateMemoryRequest {
+                text: Some("rewritten text".into()),
+                tags: None,
+                source: None,
+                pinned: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err.0, RecallError::Embedder(_)),
+            "re-embed failure must surface as an embedder error: {:?}",
+            err.0
+        );
+    }
+
+    #[tokio::test]
+    async fn recall_with_failing_embedder_degrades_to_keyword_only() {
+        // Recall keeps the degrade path: an empty query embedding simply
+        // disables the vector term instead of failing the request.
+        let state = state_with(Arc::new(EmptyEmbedder));
+        state
+            .with_store_async(|store| {
+                store.create_namespace("w")?;
+                store.insert_memory(&new_memory("deploy the payments service"))
+            })
+            .await
+            .unwrap();
+        let hits = recall(
+            State(state),
+            Query(OutputQuery::default()),
+            ApiJson(RecallRequest {
+                namespace: "w".into(),
+                query: "payments".into(),
+                k: None,
+                tau_days: None,
+                weights: None,
+                pinned_boost: None,
+                tags: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let value = hits.0;
+        let hits = value.as_array().expect("recall returns a hit array");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["text"], "deploy the payments service");
+    }
 }

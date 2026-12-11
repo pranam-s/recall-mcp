@@ -59,8 +59,10 @@ static INIT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// [`Embedder`] backed by a local ONNX sentence-transformer (offline after the
 /// first model download). Inference is serialized through a mutex; failures
-/// are logged and yield a zero vector (the same "no signal" value the rest of
-/// the system already handles for absent embeddings).
+/// are logged and yield an EMPTY vector, so write paths can refuse the
+/// embedding via `embed_for_write` instead of persisting a useless zero
+/// vector. (Empty text still yields a zero vector; recall degrades to
+/// keyword-only on the empty result.)
 pub struct OnnxEmbedder {
     model: OnnxModel,
     inner: Mutex<fastembed::TextEmbedding>,
@@ -162,13 +164,13 @@ impl Embedder for OnnxEmbedder {
             Ok(vecs) => {
                 tracing::error!(
                     count = vecs.len(),
-                    "ONNX embedder returned unexpected shape"
+                    "ONNX embedder returned unexpected shape; yielding no embedding"
                 );
-                vec![0.0; dim]
+                Vec::new()
             }
             Err(e) => {
-                tracing::error!(error = %e, "ONNX embedding failed; yielding zero vector");
-                vec![0.0; dim]
+                tracing::error!(error = %e, "ONNX embedding failed; yielding no embedding");
+                Vec::new()
             }
         }
     }

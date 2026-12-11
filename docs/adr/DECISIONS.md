@@ -138,6 +138,14 @@ vectors on every platform, which is adequate for lexical retrieval.
 non-default `openai` feature. Its request and parse logic is unit tested; the
 live HTTP call is not, because no key was available.
 
+Amendment (2026-12-11), failure semantics: `OpenAIEmbedder::embed`
+continues to return an empty vector on failure (the infallible trait
+contract is unchanged), but shell write paths now treat an empty or
+wrong-length embedding as `RecallError::Embedder` via `embed_for_write`
+instead of letting it surface as a client 400 or storing a useless
+vector. Recall keeps degrading to keyword-only. Making the trait itself
+fallible remains deferred future work.
+
 ## D-004 (ADR-004): rmcp 3.2.0 SDK; no hand-rolled fallback
 
 The official Rust MCP SDK (`rmcp` 3.2.0, released 2026-08-31) implements the
@@ -286,6 +294,15 @@ typed errors that list the accepted values, and builds without `onnx` or
 (HTTP and stdio), `remember`, `recall`, and `update` (re-embedding), through
 `ServerConfig.embedder` on the server side, so REST, MCP, and capture all embed
 identically.
+
+Amendment (2026-12-11), failure semantics: ONNX inference failures and
+unexpected output shapes now yield an empty vector instead of a zero
+vector (empty-text input still yields a zero vector). Write paths
+(remember/create, update with new text, capture chunks) route through
+`embed_for_write`, which maps an empty or wrong-length embedding to
+`RecallError::Embedder`, so a failed embedder is a server error and no
+useless vector reaches the store. Recall paths keep the old degrade: an
+empty or zero query embedding simply disables the vector term.
 
 ## D-014: Encryption at rest: AEAD over `memories.text` + keyed FTS token digests
 

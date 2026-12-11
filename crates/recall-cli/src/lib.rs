@@ -751,7 +751,7 @@ pub async fn run() -> Result<()> {
             recall_core::validation::validate_namespace(namespace)?;
             recall_core::validation::validate_text(text)?;
             recall_core::validation::validate_tags(tags)?;
-            let embedding = embedder.embed(text);
+            let embedding = recall_core::embed_for_write(embedder.as_ref(), text)?;
             // One guard for the whole read-modify sequence (the mutex is not re-entrant).
             let guard = store.lock().unwrap_or_else(|p| p.into_inner());
             guard.get_or_create_namespace(namespace)?;
@@ -849,7 +849,7 @@ pub async fn run() -> Result<()> {
                 embedding: None,
             };
             if let Some(t) = &update.text {
-                update.embedding = Some(embedder.embed(t));
+                update.embedding = Some(recall_core::embed_for_write(embedder.as_ref(), t)?);
             }
             let memory = store
                 .lock()

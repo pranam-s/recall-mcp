@@ -80,4 +80,17 @@ impl AppState {
             .await
             .map_err(|e| recall_core::RecallError::Embedder(format!("embedding task failed: {e}")))
     }
+
+    /// Write-path variant of [`AppState::embed_async`]: an empty or
+    /// wrong-length embedding (an embedder failure) becomes
+    /// `RecallError::Embedder` instead of reaching the store. Recall paths
+    /// keep using `embed_async` and degrade to keyword-only.
+    pub async fn embed_write_async(&self, text: String) -> recall_core::Result<Vec<f32>> {
+        let embedder = self.embedder.clone();
+        tokio::task::spawn_blocking(move || recall_core::embed_for_write(embedder.as_ref(), &text))
+            .await
+            .map_err(|e| {
+                recall_core::RecallError::Embedder(format!("embedding task failed: {e}"))
+            })?
+    }
 }
