@@ -29,6 +29,12 @@ The workflow is optional maintainer automation. When it is enabled, a `v*` tag
 push or a manual run with an existing tag starts it. It verifies the pins, runs
 the gates, builds Linux, Windows, and macOS archives, generates an SBOM and
 provenance attestations, and creates the GitHub release from the notes file.
+A manual run can set the `dry_run` input to stop after verification and
+builds, skipping the crates.io publish and the GitHub release. Publishing and
+release creation are idempotent: already-published crate versions are
+skipped, an existing GitHub release receives its assets with
+`gh release upload --clobber`, and every workflow-created release includes a
+collision-checked `SHA256SUMS.txt` over its assets.
 
 ## Version pins
 
@@ -57,11 +63,15 @@ a person checks it before tagging, because no automated check covers it yet.
 | Hardcoded version literal in `crates/recall-server/tests/metadata.rs` | cargo test metadata guard |
 | Healthz reply version in `docs/clients.md` | cargo test metadata guard |
 
-The release workflow grep checks the Cargo workspace version, OpenAPI, MCP,
-CITATION version, `server.json` top-level version, and that the release notes
-file exists, before it publishes or builds anything. Cargo.lock, the path
-dependency fields, the CITATION date, `web/package.json`, the changelog, and
-the release notes content still need a manual check.
+The release workflow checks every pin above before it publishes or builds
+anything: the `Cargo.toml` workspace and path-dependency versions, the
+`Cargo.lock` workspace blocks, OpenAPI, MCP, CITATION (version and
+`date-released` format), `server.json`, `web/package.json`, the README status
+line, the `CHANGELOG.md` heading, and that the release notes file exists. The
+`server.json` check counts one version pin while no packages entry exists;
+update it to two when the cargo package entry is added back after publish.
+The CITATION date itself, the README status date, and the release notes
+content still need a manual check.
 
 ## Gates
 
