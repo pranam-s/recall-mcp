@@ -1291,7 +1291,12 @@ impl Store for SqliteStore {
         // row's vector-only total IS its final total; rows beyond the top-`k`
         // by that measure sort strictly below the heap's weakest member under
         // the final ranking comparator and can never enter the top-`k`.
-        let query_vec: Option<&[f32]> = query_embedding.filter(|v| !v.is_empty());
+        // A zero-norm query vector carries no direction: every cosine would
+        // be 0.0, so skip the vector pass entirely (keyword-only recall)
+        // instead of letting recency/pinned totals elect top-k rows.
+        let query_vec: Option<&[f32]> = query_embedding
+            .filter(|v| !v.is_empty())
+            .filter(|v| crate::util::f32_norm_sqrt(v) > 0.0);
         let scorer = HybridScorer {
             weights: p.weights,
             tau_days: p.tau_days,
@@ -1306,9 +1311,6 @@ impl Store for SqliteStore {
             // exactness argument applies identically to cached and SQL-sourced
             // rows.
             let mut consider = |rowid: i64, sim: f64, created_at: i64, pinned: bool| {
-                if sim == 0.0 {
-                    return;
-                }
                 if keyword.contains_key(&rowid) {
                     // Keyword rows are candidates regardless of vector rank.
                     vector.insert(rowid, sim);
@@ -1325,6 +1327,14 @@ impl Store for SqliteStore {
                         now,
                     )
                     .total;
+                // A zero cosine is not zero evidence: recency and the pinned
+                // boost can still give the row a positive vector-only total,
+                // and outside the keyword set that total IS the final total.
+                // Skip only when the total is also zero, so a fresh pinned
+                // orthogonal row is not silently dropped from the heap.
+                if sim == 0.0 && vector_only_total == 0.0 {
+                    return;
+                }
                 let candidate = VectorCandidate {
                     rowid,
                     cosine: sim,
@@ -1394,11 +1404,14 @@ impl Store for SqliteStore {
                     let pinned = row.get::<_, i64>(3)? != 0;
                     // Borrowed blob: no per-row Vec allocation on the scan path.
                     let embedding = row.get_ref(1)?;
+                    // No usable blob scores cosine 0.0, exactly like the
+                    // packed-cache path, so consider() applies the same
+                    // vector-only-total rule on the tag-filtered path.
                     let sim = match &embedding {
                         rusqlite::types::ValueRef::Blob(bytes) => {
                             crate::util::cosine_f32_blob_with_query_norm(qv, query_norm_sqrt, bytes)
                         }
-                        _ => continue,
+                        _ => 0.0,
                     };
                     consider(rowid, sim, created_at, pinned);
                 }
@@ -2244,7 +2257,7 @@ mod tests {
     }
 
     #[test]
-    fn recall_no_match_returns_empty_and_decay_disabled_zeroes_recency() {
+    fn recall_no_match_returns_fresh_row_on_recency_and_decay_disabled_zeroes_recency() {
         let s = store();
         let e = HashEmbedder::new_256();
         ns(&s, "w");
@@ -2253,7 +2266,14 @@ mod tests {
         let hits = s
             .recall("w", "zzzqqq", Some(&q), &RecallParams::default(), 5)
             .unwrap();
-        assert!(hits.is_empty());
+        // No keyword match and no stored vector (cosine 0.0), but the row is
+        // fresh: its vector-only total is the recency term alone, and exact
+        // top-k selection includes it. Zero-cosine rows are skipped only
+        // when their vector-only total is also zero.
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].breakdown.vector, 0.0);
+        assert_eq!(hits[0].breakdown.bm25, 0.0);
+        assert!(hits[0].breakdown.total > 0.0);
 
         let p = RecallParams {
             tau_days: None,
@@ -2997,6 +3017,76 @@ mod tests {
     }
 
     #[test]
+    fn recall_zero_cosine_pinned_row_outranks_weak_keyword_hit() {
+        // Regression: a fresh pinned row whose embedding is orthogonal to the
+        // query has cosine 0 but a positive vector-only total (pinned boost).
+        // It must enter the vector heap instead of being skipped, and outrank
+        // a weak keyword hit. A zero query vector still skips the vector pass.
+        let s = store();
+        ns(&s, "w");
+        let now = 1_000_000;
+        let orthogonal = vec![0.0f32, 1.0];
+        let pinned = s
+            .insert_memory(&NewMemory {
+                tags: vec!["ops".into()],
+                pinned: true,
+                created_at: Some(now),
+                embedding: Some(orthogonal.clone()),
+                ..mem("w", "deploy checklist for friday")
+            })
+            .unwrap();
+        let keyword = s
+            .insert_memory(&NewMemory {
+                tags: vec!["ops".into()],
+                created_at: Some(now),
+                embedding: Some(orthogonal),
+                ..mem("w", "alpha keyword only note")
+            })
+            .unwrap();
+        let params = RecallParams {
+            weights: Weights {
+                bm25: 0.1,
+                vector: 0.0,
+                recency: 0.0,
+            },
+            pinned_boost: 0.2,
+            ..RecallParams::default()
+        };
+        let hits = s
+            .recall("w", "alpha", Some(&[1.0, 0.0]), &params, now)
+            .unwrap();
+        assert_eq!(hits.len(), 2);
+        assert_eq!(
+            hits[0].memory.id, pinned.id,
+            "orthogonal pinned row must win on its vector-only total"
+        );
+        assert_eq!(hits[0].breakdown.vector, 0.0);
+        assert_eq!(hits[1].memory.id, keyword.id);
+
+        // Zero query vector: no vector pass, so the pinned row (which needed
+        // the vector pass to enter candidacy) is absent; keyword hit remains.
+        let hits = s
+            .recall("w", "alpha", Some(&[0.0, 0.0]), &params, now)
+            .unwrap();
+        assert_eq!(
+            hits.iter()
+                .map(|h| h.memory.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![keyword.id.as_str()]
+        );
+
+        // Tag-filtered path must agree (same consider semantics).
+        let tagged = RecallParams {
+            tags: vec!["ops".into()],
+            ..params.clone()
+        };
+        let hits = s
+            .recall("w", "alpha", Some(&[1.0, 0.0]), &tagged, now)
+            .unwrap();
+        assert_eq!(hits[0].memory.id, pinned.id);
+    }
+
+    #[test]
     fn recall_filters_by_all_required_tags() {
         let s = store();
         let e = HashEmbedder::new_256();
@@ -3091,7 +3181,9 @@ mod tests {
         );
 
         // Update invalidates: rewriting the text drops the vector (D-015),
-        // and the row no longer surfaces as a vector match.
+        // and the row no longer surfaces as a vector match. It may still
+        // appear on recency alone (exact top-k over a zero cosine), but its
+        // vector term must be 0.0 rather than the stale exact-match cosine.
         s.update_memory(
             &c.id,
             &MemoryUpdate {
@@ -3101,7 +3193,15 @@ mod tests {
         )
         .unwrap();
         let after_update = s.recall("w", "alpha rooster", Some(&q), &p, now).unwrap();
-        assert!(!after_update.iter().any(|h| h.memory.id == c.id));
+        assert_eq!(after_update[0].memory.id, a.id);
+        let stale = after_update
+            .iter()
+            .find(|h| h.memory.id == c.id)
+            .expect("cleared row still surfaces on recency alone");
+        assert_eq!(
+            stale.breakdown.vector, 0.0,
+            "stale vector must not survive the update"
+        );
 
         // Pinned-only update invalidates: the boost shows through the
         // rebuilt cache.
