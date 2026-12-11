@@ -58,7 +58,8 @@ Quality gates:
 - Web: `cd web && npm ci && npm audit --audit-level=high && npm run build &&
   npx playwright test`. axe WCAG 2.1 AA must stay at 0 violations.
 
-These local commands are the gates. Run them before you commit.
+This list is the canonical gate list for the repository. Other files point here
+instead of repeating the commands. Run these commands before you commit.
 
 ## Conventions
 

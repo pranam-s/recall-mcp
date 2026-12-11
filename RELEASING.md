@@ -50,26 +50,28 @@ release-notes pins before it publishes or builds anything. `Cargo.lock`,
 
 ## Gates
 
-Run these from a clean checkout. The MSVC wrapper is the primary Windows run.
-
-```powershell
-.\scripts\with-msvc.ps1 cargo fmt --all -- --check
-.\scripts\with-msvc.ps1 cargo clippy --workspace --all-targets --all-features --locked '--' -D warnings
-.\scripts\with-msvc.ps1 cargo test --workspace --locked
-.\scripts\with-msvc.ps1 cargo test --workspace --doc --locked
-.\scripts\with-msvc.ps1 cargo llvm-cov -p recall-mcp-core --fail-under-lines 90 --fail-under-regions 90 --summary-only --locked
-cargo audit
-cargo deny check
-cargo +stable-x86_64-pc-windows-gnu test --workspace --target x86_64-pc-windows-gnu --locked
-cd web; npm ci; npm audit --audit-level=high; npm run build; npx playwright test
-```
+Run the local gates from a clean checkout before tagging. The canonical list is
+in `CONTRIBUTING.md` under Local gates, with the MSVC wrapper as the primary
+Windows run. Run that list locally before you tag. This file does not repeat
+the commands, so the two lists cannot drift apart.
 
 Record the measured results in `docs/EVALUATION.md`: tests, coverage, the golden
-and semantic evals, and the web and axe results. Run the ignored 10k p95 harness,
-a manual gate with a 25 ms design target, and record its result there too. The web
-build must keep axe WCAG 2.1 AA at 0 violations.
+and semantic evals, and the web and axe results. The ignored 10k p95 harness
+is a manual gate with a 25 ms design target. Record its result there too. The
+web build must keep axe WCAG 2.1 AA at 0 violations.
 
-The release workflow runs the Rust gates again on the tag when it is used.
+When the release workflow is used, its verify job runs these exact commands on
+the tag:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --locked
+cargo test --workspace --doc --locked
+```
+
+That verify step is the workflow check. The fuller local list in
+`CONTRIBUTING.md` also covers coverage, audit, deny, windows-gnu, and web.
 
 ## Tag and GitHub release
 

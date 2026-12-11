@@ -19,17 +19,18 @@ List any response-shape, CLI, or config change, with the migration step. Write
 ## Verification
 
 Paste the exact commands you ran and their results. Do not mark a gate as passed
-if it did not run.
+if it did not run. The canonical command list is in `CONTRIBUTING.md` under
+Local gates.
 
-- [ ] `cargo fmt --all -- --check`
-- [ ] `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`
-- [ ] `cargo test --workspace --locked`
-- [ ] `cargo test --workspace --doc --locked`
-- [ ] `cargo llvm-cov -p recall-mcp-core --fail-under-lines 90 --fail-under-regions 90`
-- [ ] `cargo audit` and `cargo deny check`
-- [ ] windows-gnu tests
-- [ ] MSRV checks
-- [ ] `cd web && npm run build && npx playwright test`
+- [ ] `.\scripts\with-msvc.ps1 cargo fmt --all -- --check`
+- [ ] `.\scripts\with-msvc.ps1 cargo clippy --workspace --all-targets --all-features --locked '--' -D warnings`
+- [ ] `.\scripts\with-msvc.ps1 cargo test --workspace --locked`
+- [ ] `.\scripts\with-msvc.ps1 cargo test --workspace --doc --locked`
+- [ ] `.\scripts\with-msvc.ps1 cargo llvm-cov -p recall-mcp-core --fail-under-lines 90 --fail-under-regions 90 --summary-only --locked`
+- [ ] `cargo audit`
+- [ ] `cargo deny check`
+- [ ] `cargo +stable-x86_64-pc-windows-gnu test --workspace --target x86_64-pc-windows-gnu --locked`
+- [ ] `cd web && npm ci && npm audit --audit-level=high && npm run build && npx playwright test`
 - [ ] ONNX eval (if the `onnx` feature changed)
 
 ## Known gaps

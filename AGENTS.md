@@ -37,7 +37,7 @@ planning work.
   `HybridScorer`.
 - `recall-server` (axum + rmcp) and `recall-cli` (clap) are thin shells over
   core. Same engine behind REST, MCP, and CLI; no logic drift between them.
-- Published package names are `recall-mcp-core`, `recall-mcp-server`, and
+- Package names are `recall-mcp-core`, `recall-mcp-server`, and
   `recall-mcp-cli`; lib imports stay `recall_core` / `recall_server`. Binaries
   are `recall` and `recall-cli`.
 - Decisions live in docs/adr/DECISIONS.md (D-001 through D-021). Do not silently
@@ -61,23 +61,21 @@ planning work.
 
 ## Testing policy
 
-- Gate commands: `cargo test --workspace --locked`,
-  `cargo fmt --all -- --check`,
-  `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`.
-  All green before any commit is "done".
-- Coverage: 90% lines AND regions on recall-core via
-  `cargo llvm-cov -p recall-mcp-core --fail-under-lines 90 --fail-under-regions 90`.
-  cargo-llvm-cov 0.9.1 has no branch fail-under; `--branch` needs nightly, so
-  true branch coverage is a recorded tooling gap (D-010 amendment). Numbers are
-  in docs/EVALUATION.md.
+- The canonical gate list is in `CONTRIBUTING.md` under Local gates. Run those
+  commands before committing. Other documents point there instead of repeating
+  the list.
+- Coverage gate: 90% lines AND regions on recall-core. cargo-llvm-cov 0.9.1
+  has no branch fail-under; `--branch` needs nightly, so true branch coverage
+  is a recorded tooling gap (D-010 amendment). Numbers are in
+  docs/EVALUATION.md. Never estimate or fabricate a coverage number.
 - windows-gnu caveat: llvm-cov cannot run on windows-gnu (D-010); measure on
-  Windows MSVC. Never estimate or fabricate a coverage number.
+  Windows MSVC.
 - The 10k harness is an ignored manual gate with a 25 ms p95 design target.
   Never lower it or claim it is met.
-- Web: `cd web && npm run build && npx playwright test` (axe AA must stay 0 violations).
-- Retrieval quality: evals/ golden set gates hit-rate@5 >= 0.85 (100 queries)
-  plus MRR@10; the ONNX semantic set gates hit-rate@5 >= 0.85. No external
-  benchmark claim.
+- Web gates and retrieval gates are in `CONTRIBUTING.md`: the golden set gates
+  hit-rate@5 at 0.85 on 100 queries plus MRR@10, the ONNX semantic set gates
+  hit-rate@5 at 0.85, and axe must stay at 0 violations. No external benchmark
+  claim.
 
 ## Verify before claiming
 

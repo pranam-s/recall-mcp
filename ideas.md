@@ -14,8 +14,10 @@ p95 (see [docs/EVALUATION.md](docs/EVALUATION.md)). Building ANN now would add a
 index format without addressing the keyword-pass cost. LanceDB is the recorded
 first choice when the scale trigger fires.
 
-FTS candidate-pass optimization (remediation path (b) in D-002). This is the next
-performance item.
+FTS candidate-pass optimization (remediation path (b) in D-002), partly done. The
+untagged keyword pass already probes the covering namespace index instead of
+reading each wide memory row. The tagged candidate pass remains, so this item
+stays open until that pass gets the same treatment.
 
 Cold-open first-recall latency. The first recall after a fresh process is slower
 because the packed vector cache is empty. A warm-up on serve could remove that
