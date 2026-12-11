@@ -155,11 +155,20 @@ impl RecallTools {
             id: None,
             embedding: Some(embedding),
         };
+        // Namespace auto-create + insert run in ONE write transaction: an
+        // insert failure must not leave a stray empty namespace behind.
         let stored = self
             .state
             .with_store_async(move |store| {
-                store.get_or_create_namespace(&memory.namespace)?;
-                store.insert_memory(&memory)
+                let mut stored = None;
+                store.write_tx(&mut |tx| {
+                    tx.get_or_create_namespace(&memory.namespace)?;
+                    stored = Some(tx.insert_memory(&memory)?);
+                    Ok(())
+                })?;
+                stored.ok_or_else(|| {
+                    recall_core::RecallError::Internal("remember inserted nothing".into())
+                })
             })
             .await
             .map_err(Self::domain_err)?;
@@ -510,6 +519,60 @@ mod tests {
         assert_eq!(
             err.code.0, -32602,
             "must match REST's 404 as invalid params"
+        );
+    }
+
+    struct FixedEmbedder;
+
+    impl recall_core::Embedder for FixedEmbedder {
+        fn dimensions(&self) -> usize {
+            64
+        }
+        fn name(&self) -> &'static str {
+            "fixed-64"
+        }
+        fn embed(&self, _text: &str) -> Vec<f32> {
+            vec![0.125; 64]
+        }
+    }
+
+    #[tokio::test]
+    async fn remember_leaves_no_stray_namespace_when_insert_fails() {
+        // Regression: namespace auto-create + insert were separate
+        // autocommit statements, so a failing insert left an empty stray
+        // namespace. They now share one write transaction.
+        let store =
+            recall_core::shared(recall_core::SqliteStore::open_in_memory().expect("in-memory db"));
+        {
+            // Stamp the store at 256 dims so the stub's 64-dim writes fail
+            // the store-level dimension guard at INSERT time (after the
+            // namespace step).
+            let guard = store.lock().unwrap();
+            guard
+                .check_embedder(&recall_core::HashEmbedder::new_256(), false)
+                .unwrap();
+        }
+        let embedder: std::sync::Arc<dyn recall_core::Embedder> =
+            std::sync::Arc::new(FixedEmbedder);
+        let tools = RecallTools::new(AppState::new(store.clone(), embedder, None));
+        let err = tools
+            .remember(Parameters(RememberParams {
+                namespace: "stray-test".into(),
+                text: "hello atomicity".into(),
+                tags: vec![],
+                pinned: false,
+                include_embedding: false,
+            }))
+            .await
+            .expect_err("dimension-mismatched insert must fail");
+        assert_eq!(
+            err.code.0, -32602,
+            "caller-fixable dimension error: {err:?}"
+        );
+        let guard = store.lock().unwrap();
+        assert!(
+            guard.find_namespace("stray-test").unwrap().is_none(),
+            "namespace creation must roll back with the failed insert"
         );
     }
 

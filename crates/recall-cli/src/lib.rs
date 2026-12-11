@@ -752,20 +752,32 @@ pub async fn run() -> Result<()> {
             recall_core::validation::validate_text(text)?;
             recall_core::validation::validate_tags(tags)?;
             let embedding = recall_core::embed_for_write(embedder.as_ref(), text)?;
-            // One guard for the whole read-modify sequence (the mutex is not re-entrant).
-            let guard = store.lock().unwrap_or_else(|p| p.into_inner());
-            guard.get_or_create_namespace(namespace)?;
-            let memory = guard.insert_memory(&NewMemory {
-                namespace: namespace.clone(),
-                text: text.clone(),
-                tags: tags.clone(),
-                source: Some("cli".to_string()),
-                pinned: *pinned,
-                created_at: Some(unix_now()),
-                id: None,
-                embedding: Some(embedding),
-            })?;
-            drop(guard);
+            // Namespace auto-create + insert run in ONE write transaction
+            // under the store lock (the mutex is not re-entrant): an insert
+            // failure must not leave a stray empty namespace behind.
+            let mut captured = Vec::new();
+            {
+                let guard = store.lock().unwrap_or_else(|p| p.into_inner());
+                guard.write_tx(&mut |tx| {
+                    tx.get_or_create_namespace(namespace)?;
+                    captured.clear();
+                    captured.push(tx.insert_memory(&NewMemory {
+                        namespace: namespace.clone(),
+                        text: text.clone(),
+                        tags: tags.clone(),
+                        source: Some("cli".to_string()),
+                        pinned: *pinned,
+                        created_at: Some(unix_now()),
+                        id: None,
+                        embedding: Some(embedding.clone()),
+                    })?);
+                    Ok(())
+                })?;
+            }
+            let memory = captured
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("remember inserted nothing"))?;
             let value = if *full || *show_embedding {
                 memory_json(serde_json::to_value(&memory)?, *show_embedding)?
             } else {
