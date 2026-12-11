@@ -159,7 +159,10 @@ pub struct ServerConfig {
     pub web_dir: Option<std::path::PathBuf>,
     /// When set, protected routes get per-key token-bucket rate limiting.
     pub rate_limit: Option<ratelimit::RateLimit>,
-    /// Maximum accepted request body size in bytes.
+    /// Maximum accepted request body size in bytes. Zero is fail-closed:
+    /// both the axum body limit and the MCP transport reject every
+    /// non-empty body at limit 0 (the CLI refuses to start with 0 instead
+    /// of relying on that).
     pub body_limit_bytes: usize,
     /// Embedder used for every server-side embed (REST, MCP, capture). The
     /// CLI resolves `--embedder` / env / config-file into this; the default

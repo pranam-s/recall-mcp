@@ -78,7 +78,8 @@ enum Command {
         /// RECALL_MCP_RATE_LIMIT). Omit to disable limiting.
         #[arg(long)]
         rate_limit: Option<f64>,
-        /// Rate-limit burst capacity (default: max(2x rate, 10)).
+        /// Rate-limit burst capacity (env RECALL_MCP_RATE_BURST; default:
+        /// max(2x rate, 10)).
         #[arg(long)]
         rate_burst: Option<f64>,
         /// Maximum request body size in bytes (env RECALL_MCP_BODY_LIMIT).
@@ -560,6 +561,7 @@ fn serve_config(
         Some(rate) => {
             let burst = args
                 .rate_burst
+                .or(env_parse("RECALL_MCP_RATE_BURST")?)
                 .or(file.rate_burst)
                 .unwrap_or_else(|| (rate * 2.0).max(10.0));
             let limits = recall_server::ratelimit::RateLimit { rate, burst };
@@ -570,9 +572,13 @@ fn serve_config(
         }
         None => None,
     };
-    let body_limit_bytes = body_limit
-        .unwrap_or(recall_server::DEFAULT_BODY_LIMIT_BYTES)
-        .max(1);
+    // A zero body limit is refused at startup (fail closed with a clear
+    // message) instead of being silently clamped to 1 byte.
+    let body_limit_bytes = match body_limit {
+        Some(0) => anyhow::bail!("body limit must be > 0, got 0"),
+        Some(n) => n,
+        None => recall_server::DEFAULT_BODY_LIMIT_BYTES,
+    };
     let embedder_name = embedder_name(args.embedder.as_deref(), file.embedder.as_deref())?;
     let embedder = recall_core::select_embedder(&embedder_name)
         .with_context(|| format!("select embedder {embedder_name:?}"))?;
@@ -1156,6 +1162,7 @@ mod tests {
     fn clear_serve_env() {
         for name in [
             "RECALL_MCP_RATE_LIMIT",
+            "RECALL_MCP_RATE_BURST",
             "RECALL_MCP_BODY_LIMIT",
             "RECALL_MCP_BIND",
             "RECALL_MCP_EMBEDDER",
@@ -1461,11 +1468,32 @@ mod tests {
             "got: {err:#}"
         );
 
-        // A zero body limit clamps to 1 rather than disabling the limit.
+        // A zero body limit is refused at startup rather than silently
+        // clamped (which would reject every request with no explanation).
         let mut args = serve_args();
         args.body_limit = Some(0);
+        let err = serve_config(&args, None).unwrap_err();
+        assert!(
+            err.to_string().contains("body limit must be > 0"),
+            "got: {err}"
+        );
+
+        // RECALL_MCP_RATE_BURST joins the precedence chain between the flag
+        // and the config file.
+        // SAFETY: ENV_LOCK serializes process-global env access in tests.
+        unsafe { std::env::set_var("RECALL_MCP_RATE_BURST", "33") };
+        let mut args = serve_args();
+        args.rate_limit = Some(4.0);
         let (config, _) = serve_config(&args, None).unwrap();
-        assert_eq!(config.body_limit_bytes, 1);
+        assert_eq!(
+            config.rate_limit,
+            Some(recall_server::ratelimit::RateLimit {
+                rate: 4.0,
+                burst: 33.0
+            })
+        );
+        // SAFETY: ENV_LOCK serializes process-global env access in tests.
+        unsafe { std::env::remove_var("RECALL_MCP_RATE_BURST") };
     }
 
     #[test]
