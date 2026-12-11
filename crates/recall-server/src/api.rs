@@ -687,7 +687,6 @@ mod tests {
 
     #[tokio::test]
     async fn stats_reports_the_stamped_embedder_not_the_configured_one() {
-        use recall_core::Store as _;
         let state = state_with(Arc::new(recall_core::HashEmbedder::new_256()));
         {
             let guard = state.store.lock().unwrap();
