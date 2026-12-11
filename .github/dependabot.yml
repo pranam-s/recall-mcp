@@ -5,9 +5,23 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # fastembed is isolated in its own group (see the version cap in
+      # crates/recall-core/Cargo.toml): its bumps need a separate compile
+      # signal and must not ride along in the grouped PR.
       rust-dependencies:
         patterns: ["*"]
+        exclude-patterns: ["fastembed"]
+      fastembed:
+        patterns: ["fastembed"]
     open-pull-requests-limit: 5
+
+  # Keep the ONNX feasibility spike's dependencies from rotting silently;
+  # one PR at a time is enough for a spike.
+  - package-ecosystem: cargo
+    directory: /spikes/onnx-spike
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
 
   - package-ecosystem: npm
     directory: /web
