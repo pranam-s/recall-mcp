@@ -39,7 +39,7 @@ These amend earlier entries without rewriting the original text.
   made in 0.5.0.
 - **D-004:** rmcp is 3.9.0. The 2026-07-28 stateless lifecycle is now exercised
   directly with `server/discover`, `_meta`, and the `MCP-Protocol-Version`,
-  `Mcp-Method`, and `Mcp-Name` headers over HTTP and stdio. The legacy
+  `Mcp-Method`, and `Mcp-Name` (for tool calls) headers over HTTP and stdio. The legacy
   `initialize` answer remains pinned at `2025-11-25`.
 - **D-007:** the connection sets a 5 s `busy_timeout`; multi-step writes use
   `BEGIN IMMEDIATE`. A second process waits for the write lock instead of

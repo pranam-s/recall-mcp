@@ -97,7 +97,7 @@ because the cache does not carry tags.
 4. Ordering. Total desc, created_at desc, rowid asc. The candidate heap and
    final sort use the same comparator, so ties are deterministic.
 5. Post-processing. Full rows are fetched only for survivors. Recall is
-   read-only: `last_accessed_at` is written at insert/update time only (AR-018).
+   read-only: `last_accessed_at` is written at insert/update time only.
 
 ## Encryption at rest (D-014)
 
@@ -126,14 +126,15 @@ The `Embedder` trait exposes `dimensions`, `name`, `fingerprint`, `embed`, and
 256 dimensions, offline, default), `OnnxEmbedder` (all-MiniLM-L6-v2 quantized,
 384 dimensions, `onnx` feature), and `OpenAIEmbedder` (`openai` feature, key
 redacted in Debug, `dimensions` sent for text-embedding-3 models, response
-dimensions validated).
+dimensions validated). For ONNX, `ORT_DYLIB_PATH` points at ONNX Runtime
+1.28.0, downloaded from the official ONNX Runtime GitHub releases.
 
 Selection is runtime and fail-closed: an unknown name or a missing feature is a
 typed error, never a silent fallback. The store stamps the embedder
 fingerprint, name, and dimensions in `store_meta`. Empty stores stamp, legacy
 stores with matching dimensions adopt with a warning, and a mismatch names both
-sides and requires `--allow-embedder-mismatch`; that override does not rewrite
-the stored fingerprint.
+sides and requires `--allow-embedder-mismatch`. The explicit override bypasses
+the check with a warning and does not rewrite the stored fingerprint.
 
 ## HTTP and MCP surfaces
 
@@ -154,7 +155,7 @@ compact by default; `include_embedding` restores full records. `list_memories`
 defaults to 20 and caps at 100. `recall` accepts `format: "json"|"text"`; text
 keeps ranking and the full breakdown and rejects embeddings. Stateless
 2026-07-28 requests carry `_meta` plus `MCP-Protocol-Version`, `Mcp-Method`, and
-`Mcp-Name`. Unknown-id `forget` is an invalid-params error, matching REST's
+`Mcp-Name` (for tool calls). Unknown-id `forget` is an invalid-params error, matching REST's
 404.
 
 Middleware order (outermost first): security headers, Host/Origin guard, JSON
@@ -217,3 +218,5 @@ only when invoked manually.
 - Dense embeddings are invertible, so keyed mode does not protect text with
   ONNX or OpenAI vectors.
 - The OpenAI embedder has never been called live.
+- The release zip does not include the web UI; build `web/` and serve it with
+  `--web-dir`.

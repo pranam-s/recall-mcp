@@ -10,8 +10,7 @@ total}`. Keyword search works offline with no model. An optional local ONNX
 embedder adds semantic matching, and an optional key encrypts memory text with
 ChaCha20-Poly1305.
 
-Status: **0.5.0**, tagged 2026-11-08. This is the latest release; `master`
-carries fixes that are not in the tag yet.
+Status: **0.5.0**.
 
 ## Contents
 
@@ -92,7 +91,8 @@ version. Capture accepts a transcript at `POST /v1/capture` or through the MCP
 
 ## Web UI
 
-The React UI talks only to `/v1/*` on the same origin. Build it with Node 24+
+The React UI talks only to `/v1/*` on the same origin. The release zip does
+not include the web UI. Build it with Node 24+
 (`cd web && npm ci && npm run build`), then serve it with
 `recall serve --bind 127.0.0.1:8787 --db recall.db --web-dir web/dist` and open
 `http://127.0.0.1:8787/`. Every control is keyboard-operable, and the Playwright
@@ -111,7 +111,9 @@ breakdowns. A packed in-memory vector cache serves repeat recalls: it fills on
 the first recall after a fresh process, rebuilds after a write or a commit from
 another connection, and tag-filtered recalls bypass it.
 
-Beyond roughly 100k memories per namespace, the D-002 revisit applies.
+Beyond roughly 100k memories per namespace, the [D-002](docs/adr/DECISIONS.md#d-002-adr-002-amended-sqlite--fts5-brute-force-cosine-scan-instead-of-sqlite-vec) revisit
+applies. D-002 records SQLite with FTS5 and a brute-force cosine scan, with
+that revisit trigger written into the decision.
 
 ## Configuration
 
@@ -135,7 +137,8 @@ For semantic matching offline, build with
 `cargo build --release -p recall-mcp-cli --features onnx` and run with
 `--embedder onnx`. It uses quantized all-MiniLM-L6-v2 at 384 dimensions,
 downloads the model once into `.fastembed_cache/`, and loads ONNX Runtime
-through `ORT_DYLIB_PATH`.
+1.28.0 through `ORT_DYLIB_PATH`, downloaded from the official ONNX Runtime
+GitHub releases.
 
 `--embedder openai` needs the `openai` feature, reads
 `RECALL_MCP_OPENAI_API_KEY`, and defaults to `text-embedding-3-small` at 1536
@@ -169,7 +172,7 @@ instructions.
 - Dense embeddings are invertible, so keyed mode does not protect text when
   `onnx` or `openai` is in use.
 - Namespaces are not a security boundary, and ANN retrieval beyond roughly 100k
-  memories per namespace is deferred (D-002).
+  memories per namespace is deferred ([D-002](docs/adr/DECISIONS.md#d-002-adr-002-amended-sqlite--fts5-brute-force-cosine-scan-instead-of-sqlite-vec)).
 
 ## Documentation
 
