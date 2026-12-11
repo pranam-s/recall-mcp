@@ -366,6 +366,40 @@ pub struct SqliteStore {
     vector_cache: std::cell::RefCell<Option<PackedNamespace>>,
 }
 
+/// RAII transaction guard: rolls back on drop unless committed, so a panic
+/// or early return mid-transaction cannot leave the connection inside an
+/// open transaction (the manual BEGIN/COMMIT/ROLLBACK pattern only handled
+/// the `Err` path).
+struct TxGuard<'a> {
+    conn: &'a Connection,
+    active: bool,
+}
+
+impl<'a> TxGuard<'a> {
+    fn begin(conn: &'a Connection, immediate: bool) -> Result<Self> {
+        conn.execute_batch(if immediate {
+            "BEGIN IMMEDIATE"
+        } else {
+            "BEGIN"
+        })?;
+        Ok(Self { conn, active: true })
+    }
+
+    fn commit(&mut self) -> Result<()> {
+        self.conn.execute_batch("COMMIT")?;
+        self.active = false;
+        Ok(())
+    }
+}
+
+impl Drop for TxGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+    }
+}
+
 /// Metadata keys in `store_meta`.
 const META_AT_REST: &str = "at_rest";
 const META_KEY_CHECK: &str = "key_check";
@@ -581,8 +615,8 @@ impl SqliteStore {
                 // are one transaction: a crash cannot leave an encrypted store
                 // claiming to be plaintext, and an interrupted VACUUM leaves
                 // `pending` so the next open retries it.
-                self.conn.execute_batch("BEGIN IMMEDIATE")?;
-                let result = (|| -> Result<()> {
+                let mut tx = TxGuard::begin(&self.conn, true)?;
+                (|| -> Result<()> {
                     self.meta_set(META_AT_REST, AT_REST_ENC)?;
                     self.meta_set(
                         META_KEY_CHECK,
@@ -590,14 +624,8 @@ impl SqliteStore {
                     )?;
                     self.meta_set(META_FORENSIC_CLEAN, FORENSIC_PENDING)?;
                     Ok(())
-                })();
-                match result {
-                    Ok(()) => self.conn.execute_batch("COMMIT")?,
-                    Err(e) => {
-                        let _ = self.conn.execute_batch("ROLLBACK");
-                        return Err(e);
-                    }
-                }
+                })()?;
+                tx.commit()?;
             }
             (None, _) => {
                 if marker.is_none() {
@@ -646,8 +674,8 @@ impl SqliteStore {
                 })
                 .collect()
         };
-        self.conn.execute_batch("BEGIN")?;
-        let result = (|| -> Result<()> {
+        let mut tx = TxGuard::begin(&self.conn, false)?;
+        (|| -> Result<()> {
             let mut stmt = self
                 .conn
                 .prepare_cached("UPDATE memories SET text = ?1, fts_tokens = ?2 WHERE id = ?3")?;
@@ -665,14 +693,8 @@ impl SqliteStore {
             )?;
             self.meta_set(META_FORENSIC_CLEAN, FORENSIC_PENDING)?;
             Ok(())
-        })();
-        match result {
-            Ok(()) => self.conn.execute_batch("COMMIT")?,
-            Err(e) => {
-                let _ = self.conn.execute_batch("ROLLBACK");
-                return Err(e);
-            }
-        }
+        })()?;
+        tx.commit()?;
         self.finish_forensic_clean()?;
         debug!(
             count = rows.len(),
@@ -752,8 +774,8 @@ impl SqliteStore {
         if ids.is_empty() {
             return Ok(());
         }
-        self.conn.execute_batch("BEGIN")?;
-        let result = (|| -> Result<()> {
+        let mut tx = TxGuard::begin(&self.conn, false)?;
+        (|| -> Result<()> {
             let mut stmt = self
                 .conn
                 .prepare_cached("UPDATE memories SET text = ?1, fts_tokens = ?2 WHERE id = ?3")?;
@@ -766,14 +788,8 @@ impl SqliteStore {
                 stmt.execute(params![encrypted, tokens, id])?;
             }
             Ok(())
-        })();
-        match result {
-            Ok(()) => self.conn.execute_batch("COMMIT")?,
-            Err(e) => {
-                let _ = self.conn.execute_batch("ROLLBACK");
-                return Err(e);
-            }
-        }
+        })()?;
+        tx.commit()?;
         debug!(count = ids.len(), "encrypted existing plaintext memories");
         Ok(())
     }
@@ -840,20 +856,14 @@ impl SqliteStore {
 
     /// Persist the embedder identity atomically.
     fn stamp_embedder(&self, meta: &EmbedderMeta) -> Result<()> {
-        self.conn.execute_batch("BEGIN IMMEDIATE")?;
-        let result = (|| -> Result<()> {
+        let mut tx = TxGuard::begin(&self.conn, true)?;
+        (|| -> Result<()> {
             self.meta_set(META_EMBEDDER_FINGERPRINT, &meta.fingerprint)?;
             self.meta_set(META_EMBEDDER_NAME, &meta.name)?;
             self.meta_set(META_EMBEDDER_DIMS, &meta.dimensions.to_string())?;
             Ok(())
-        })();
-        match result {
-            Ok(()) => self.conn.execute_batch("COMMIT")?,
-            Err(e) => {
-                let _ = self.conn.execute_batch("ROLLBACK");
-                return Err(e);
-            }
-        }
+        })()?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -933,9 +943,9 @@ fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
 /// old text-based triggers (fresh ones are created by `SCHEMA` on next run /
 /// below). Content is rebuilt by [`SqliteStore::copy_plaintext_fts_tokens`].
 fn upgrade_legacy_schema(conn: &Connection) -> Result<()> {
+    let mut tx = TxGuard::begin(conn, false)?;
     conn.execute_batch(
-        r#"BEGIN;
-           DROP TRIGGER IF EXISTS memories_fts_insert;
+        r#"DROP TRIGGER IF EXISTS memories_fts_insert;
            DROP TRIGGER IF EXISTS memories_fts_delete;
            DROP TRIGGER IF EXISTS memories_fts_update;
            ALTER TABLE memories ADD COLUMN fts_tokens TEXT NOT NULL DEFAULT '';
@@ -944,9 +954,9 @@ fn upgrade_legacy_schema(conn: &Connection) -> Result<()> {
                fts_tokens,
                content = 'memories',
                content_rowid = 'rowid'
-           );
-           COMMIT;"#,
+           );"#,
     )?;
+    tx.commit()?;
     conn.execute_batch(SCHEMA)?;
     debug!("upgraded legacy schema to encryption-capable layout");
     Ok(())
@@ -1543,14 +1553,11 @@ impl Store for SqliteStore {
         // IMMEDIATE takes the write lock at BEGIN: two processes cannot both
         // believe they are inside a read-then-write transaction and fail at
         // COMMIT time. `busy_timeout` (set at open) makes the loser wait.
-        self.conn.execute_batch("BEGIN IMMEDIATE")?;
-        match f(self) {
-            Ok(()) => self.conn.execute_batch("COMMIT")?,
-            Err(e) => {
-                let _ = self.conn.execute_batch("ROLLBACK");
-                return Err(e);
-            }
-        }
+        // The RAII guard rolls back on error AND on panic/early return, so
+        // the connection is never left inside an open transaction.
+        let mut tx = TxGuard::begin(&self.conn, true)?;
+        f(self)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1806,6 +1813,34 @@ mod tests {
         // get_or_create returns existing without error.
         assert_eq!(s.get_or_create_namespace("work").unwrap().id, w.id);
         assert_eq!(s.get_or_create_namespace("fresh").unwrap().name, "fresh");
+    }
+
+    #[test]
+    fn write_tx_rolls_back_on_panic_and_store_stays_usable() {
+        // Regression: write_tx used manual BEGIN/COMMIT/ROLLBACK, which only
+        // rolled back on Err. A panic mid-transaction left the connection
+        // inside an open transaction and broke every later write. The RAII
+        // guard rolls back during unwinding.
+        let s = store();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = s.write_tx(&mut |tx| {
+                tx.create_namespace("panic-ns")?;
+                panic!("simulated mid-transaction panic");
+            });
+        }));
+        assert!(outcome.is_err(), "panic must propagate out of write_tx");
+        assert!(
+            s.find_namespace("panic-ns").unwrap().is_none(),
+            "panicked write_tx must roll back its writes"
+        );
+        // The connection is not left in a transaction: later writes succeed.
+        s.create_namespace("after-panic").unwrap();
+        s.write_tx(&mut |tx| {
+            tx.create_namespace("committed")?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(s.find_namespace("committed").unwrap().is_some());
     }
 
     #[test]
