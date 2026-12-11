@@ -12,9 +12,11 @@ has not produced a release yet.
 
 ## Publishing setup
 
-The crates.io packages have not been published. Do not submit `server.json` to
-the MCP registry until they are: its cargo package entry points at crates.io and
-will not resolve before then. The release workflow's publish job needs:
+The crates.io packages have not been published. `server.json` carries no
+`packages` entry until they are published; add the cargo package entry back
+after publish. Do not submit `server.json` to the MCP registry until they are:
+a cargo package entry points at crates.io and will not resolve before then.
+The release workflow's publish job needs:
 
 - a crates.io API token with publish rights for `recall-mcp-core`,
   `recall-mcp-server`, and `recall-mcp-cli`, stored as the
@@ -36,7 +38,8 @@ Set the version to `X.Y.Z` in:
 - the `info.version` field in `crates/recall-server/src/openapi.json`;
 - the MCP `version` literal in `crates/recall-server/src/mcp.rs`;
 - `CITATION.cff` (`version` and `date-released`);
-- `server.json`;
+- `server.json` (the top-level `version` now, and the package entry's
+  `version` once a package is added back after publish);
 - `web/package.json`;
 - the README status line and `CHANGELOG.md`;
 - `releases/NOTES-X.Y.Z.md`.

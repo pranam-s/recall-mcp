@@ -51,7 +51,14 @@ fn version_is_consistent_across_release_metadata() {
         "server.json description must be 1..=100 characters: {}",
         server["description"]
     );
-    let packages = server["packages"].as_array().expect("packages array");
+    // Packages are optional until the crates and image are published; the
+    // registry schema does not require the key. When a package is present,
+    // its identifier, version, transport, and arguments must match the
+    // release it advertises.
+    let packages = match server.get("packages") {
+        None => Vec::new(),
+        Some(value) => value.as_array().expect("packages array").clone(),
+    };
     // An OCI package is optional until the image is published. When one is
     // present, its identifier must carry the tag the image is pushed under.
     if let Some(oci) = packages
@@ -73,13 +80,25 @@ fn version_is_consistent_across_release_metadata() {
             "the advertised OCI stdio package must run `serve --stdio`: {oci_args:?}"
         );
     }
-    let cargo = packages
+    // A cargo package is optional until the crates are published. When one
+    // is present, it must point at the CLI crate at this version and run it
+    // over stdio.
+    if let Some(cargo) = packages
         .iter()
         .find(|package| package["registryType"] == "cargo")
-        .expect("a cargo package");
-    assert_eq!(cargo["identifier"], "recall-mcp-cli");
-    assert_eq!(cargo["version"], version);
-    assert_eq!(cargo["transport"]["type"], "stdio");
+    {
+        assert_eq!(cargo["identifier"], "recall-mcp-cli");
+        assert_eq!(cargo["version"], version);
+        assert_eq!(cargo["transport"]["type"], "stdio");
+        let cargo_args = cargo["packageArguments"]
+            .as_array()
+            .expect("cargo packageArguments array");
+        assert!(
+            cargo_args.iter().any(|a| a["value"] == "serve")
+                && cargo_args.iter().any(|a| a["name"] == "--stdio"),
+            "the advertised cargo stdio package must run `serve --stdio`: {cargo_args:?}"
+        );
+    }
 
     let citation = read("CITATION.cff");
     assert!(
