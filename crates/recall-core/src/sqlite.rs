@@ -394,9 +394,29 @@ impl<'a> TxGuard<'a> {
     }
 
     fn commit(&mut self) -> Result<()> {
+        // A joined guard owns no transaction: committing it must not COMMIT
+        // the caller's transaction out from under the outer guard.
+        if !self.active {
+            return Ok(());
+        }
         self.conn.execute_batch("COMMIT")?;
         self.active = false;
         Ok(())
+    }
+
+    /// Begin an IMMEDIATE transaction, or join the caller's existing one.
+    /// For read-modify-write operations that must be atomic on their own
+    /// (autocommit) yet remain composable inside a caller's `write_tx`:
+    /// joining keeps commit/rollback ownership with the outer guard.
+    fn begin_or_join(conn: &'a Connection) -> Result<Self> {
+        if conn.is_autocommit() {
+            Self::begin(conn, true)
+        } else {
+            Ok(Self {
+                conn,
+                active: false,
+            })
+        }
     }
 }
 
@@ -1157,6 +1177,11 @@ impl Store for SqliteStore {
         validate_source(update.source.as_deref())?;
         validate_embedding(update.embedding.as_deref())?;
         self.ensure_embedding_dimensions(update.embedding.as_deref())?;
+        // Read-modify-write in one IMMEDIATE transaction: a cross-process
+        // writer cannot interleave between the read and the UPDATE (lost
+        // update). Inside a caller's write_tx this joins that transaction
+        // instead of nesting a BEGIN.
+        let mut tx = TxGuard::begin_or_join(&self.conn)?;
         let existing = self
             .get_memory(id)?
             .ok_or_else(|| RecallError::MemoryNotFound(id.to_string()))?;
@@ -1203,8 +1228,11 @@ impl Store for SqliteStore {
         }
         debug!(memory_id = id, "updated memory");
         self.invalidate_vector_cache();
-        self.get_memory(id)?
-            .ok_or_else(|| RecallError::MemoryNotFound(id.to_string()))
+        let updated = self
+            .get_memory(id)?
+            .ok_or_else(|| RecallError::MemoryNotFound(id.to_string()))?;
+        tx.commit()?;
+        Ok(updated)
     }
 
     fn delete_memory(&self, id: &str) -> Result<bool> {
@@ -1918,6 +1946,60 @@ mod tests {
         })
         .unwrap();
         assert!(s.find_namespace("committed").unwrap().is_some());
+    }
+
+    #[test]
+    fn update_memory_inside_write_tx_joins_the_outer_transaction() {
+        // update_memory is transactional on its own but composable: inside a
+        // caller's write_tx it must not BEGIN again (that would error), and
+        // an outer rollback must undo the update with everything else.
+        let s = store();
+        ns(&s, "w");
+        let m = s.insert_memory(&mem("w", "before")).unwrap();
+        let outcome = s.write_tx(&mut |tx| {
+            tx.update_memory(
+                &m.id,
+                &MemoryUpdate {
+                    text: Some("after".into()),
+                    ..MemoryUpdate::default()
+                },
+            )?;
+            Err(RecallError::InvalidInput("roll it back".into()))
+        });
+        assert!(outcome.is_err());
+        assert_eq!(s.get_memory(&m.id).unwrap().unwrap().text, "before");
+        s.write_tx(&mut |tx| {
+            tx.update_memory(
+                &m.id,
+                &MemoryUpdate {
+                    text: Some("after".into()),
+                    ..MemoryUpdate::default()
+                },
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(s.get_memory(&m.id).unwrap().unwrap().text, "after");
+    }
+
+    #[test]
+    fn nested_write_tx_fails_before_running_the_inner_closure() {
+        // write_tx does not nest: the inner BEGIN errors before the inner
+        // closure runs, so no inner writes can leak into the outer commit
+        // even when the caller swallows the error.
+        let s = store();
+        s.write_tx(&mut |tx| {
+            tx.create_namespace("outer")?;
+            let inner = tx.write_tx(&mut |inner_store| {
+                inner_store.create_namespace("inner")?;
+                Ok(())
+            });
+            assert!(inner.is_err(), "nested write_tx must fail");
+            Ok(())
+        })
+        .unwrap();
+        assert!(s.find_namespace("outer").unwrap().is_some());
+        assert!(s.find_namespace("inner").unwrap().is_none());
     }
 
     #[test]

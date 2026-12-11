@@ -70,6 +70,8 @@ pub trait Store: Send {
     /// makes commits, or (on error) none of it does. Multi-step writes such
     /// as import (AR-023) must use this so a failure never leaves partial
     /// state behind.
+    /// Does not nest: calling it inside another `write_tx` closure fails
+    /// before the inner closure runs.
     fn write_tx(&self, f: &mut dyn FnMut(&dyn Store) -> Result<()>) -> Result<()>;
 
     fn stats(&self) -> Result<Stats>;
