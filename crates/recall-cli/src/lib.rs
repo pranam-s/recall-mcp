@@ -912,7 +912,7 @@ pub async fn run() -> Result<()> {
             pretty,
         } => {
             let store = open_store(&db)?;
-            let limit = category_limit(*limit);
+            let limit = category_limit(*limit)?;
             let guard = store.lock().unwrap_or_else(|p| p.into_inner());
             let total = guard.count_memories(namespace.as_deref())?;
             let memories = guard.list_memories(namespace.as_deref(), limit, *offset)?;
@@ -976,9 +976,12 @@ pub async fn run() -> Result<()> {
                         .map(|m| serde_json::to_value(CompactMemory::from(m)))
                         .collect::<Result<Vec<_>, _>>()?
                 };
+                let summary = CompactCaptureSummary::new(namespace, &captured);
                 serde_json::to_value(serde_json::json!({
                     "namespace": namespace,
                     "captured": captured.len(),
+                    "first_id": summary.first_id,
+                    "last_id": summary.last_id,
                     "memories": memories,
                 }))?
             } else {
@@ -988,16 +991,32 @@ pub async fn run() -> Result<()> {
         }
         Command::Stats { pretty } => {
             let store = open_store(&db)?;
-            let embedder = resolve_embedder(cli.embedder.as_deref())?;
-            let stats = store.lock().unwrap_or_else(|p| p.into_inner()).stats()?;
+            let (stats, stamped) = {
+                let guard = store.lock().unwrap_or_else(|p| p.into_inner());
+                (guard.stats()?, guard.embedder_meta()?)
+            };
+            // Report the embedder that actually wrote the store's vectors
+            // when one is stamped; resolve the configured embedder only as
+            // the fallback for unstamped stores.
+            let (name, dimensions, fingerprint) = match stamped {
+                Some(meta) => (meta.name, meta.dimensions, meta.fingerprint),
+                None => {
+                    let embedder = resolve_embedder(cli.embedder.as_deref())?;
+                    (
+                        embedder.name().to_string(),
+                        embedder.dimensions(),
+                        embedder.fingerprint(),
+                    )
+                }
+            };
             let mut value = serde_json::to_value(stats)?;
             if let Some(object) = value.as_object_mut() {
                 object.insert(
                     "embedder".into(),
                     serde_json::json!({
-                        "name": embedder.name(),
-                        "dimensions": embedder.dimensions(),
-                        "fingerprint": embedder.fingerprint(),
+                        "name": name,
+                        "dimensions": dimensions,
+                        "fingerprint": fingerprint,
                     }),
                 );
             }
@@ -1106,10 +1125,14 @@ pub async fn run() -> Result<()> {
     }
 }
 
-/// CLI page size: at least 1, capped at the same 10 000 the HTTP surfaces
-/// use for non-MCP listing. MCP has its own tighter 100 budget.
-fn category_limit(limit: usize) -> usize {
-    limit.clamp(1, recall_server::MAX_PAGE_LIMIT)
+/// CLI page size: `limit=0` is an error (parity with REST/MCP, where the
+/// store rejects it), anything above the shared 10 000 cap is clamped to
+/// it. MCP has its own tighter 100 budget on its surface.
+fn category_limit(limit: usize) -> Result<usize> {
+    if limit == 0 {
+        anyhow::bail!("limit must be > 0");
+    }
+    Ok(limit.min(recall_server::MAX_PAGE_LIMIT))
 }
 
 #[cfg(test)]
@@ -1225,6 +1248,19 @@ mod tests {
         assert!(
             err.root_cause().to_string().contains("unknown embedder"),
             "got: {err:#}"
+        );
+    }
+
+    #[test]
+    fn category_limit_rejects_zero_and_clamps_to_the_shared_cap() {
+        assert!(
+            category_limit(0).is_err(),
+            "limit=0 is an error, not a clamp"
+        );
+        assert_eq!(category_limit(7).unwrap(), 7);
+        assert_eq!(
+            category_limit(recall_server::MAX_PAGE_LIMIT + 5).unwrap(),
+            recall_server::MAX_PAGE_LIMIT
         );
     }
 

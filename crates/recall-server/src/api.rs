@@ -353,15 +353,30 @@ pub async fn recall(
 /// Stats plus the embedder identity the web UI (and operators) need to
 /// explain why a store was written with particular vectors.
 pub async fn stats(State(state): State<AppState>) -> Result<Response, HttpError> {
-    let stats = state.with_store_async(|store| store.stats()).await?;
+    let (stats, stamped) = state
+        .with_store_async(|store| {
+            Ok::<_, recall_core::RecallError>((store.stats()?, store.embedder_meta()?))
+        })
+        .await?;
     let mut value = serde_json::to_value(stats)?;
     if let Some(object) = value.as_object_mut() {
+        // Report the embedder that actually wrote the store's vectors when
+        // one is stamped; the configured embedder is only the fallback for
+        // unstamped stores.
+        let (name, dimensions, fingerprint) = match stamped {
+            Some(meta) => (meta.name, meta.dimensions, meta.fingerprint),
+            None => (
+                state.embedder.name().to_string(),
+                state.embedder.dimensions(),
+                state.embedder.fingerprint(),
+            ),
+        };
         object.insert(
             "embedder".into(),
             serde_json::json!({
-                "name": state.embedder.name(),
-                "dimensions": state.embedder.dimensions(),
-                "fingerprint": state.embedder.fingerprint(),
+                "name": name,
+                "dimensions": dimensions,
+                "fingerprint": fingerprint,
             }),
         );
     }
@@ -668,6 +683,25 @@ mod tests {
             err.0
         );
         assert_eq!(embed_calls(&calls), 0, "no inference for a missing id");
+    }
+
+    #[tokio::test]
+    async fn stats_reports_the_stamped_embedder_not_the_configured_one() {
+        use recall_core::Store as _;
+        let state = state_with(Arc::new(recall_core::HashEmbedder::new_256()));
+        {
+            let guard = state.store.lock().unwrap();
+            guard
+                .check_embedder(&recall_core::HashEmbedder::new(64).unwrap(), false)
+                .unwrap();
+        }
+        let response = stats(State(state)).await.unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["embedder"]["dimensions"], 64);
+        assert_eq!(value["embedder"]["fingerprint"], "hash-256@64");
     }
 
     #[tokio::test]
