@@ -16,11 +16,11 @@ pub struct AppState {
     pub rate_limiter: Option<Arc<RateLimiter>>,
     /// Registry rendered at `/metrics`.
     pub metrics: Arc<Metrics>,
-    /// Explicitly allowed cross-origin browser origins (AR-001 opt-in,
+    /// Explicitly allowed cross-origin browser origins (opt-in,
     /// `--allow-origin`). Empty = same-origin only.
     pub allowed_origins: Vec<String>,
     /// Extra Host header values the guard accepts besides loopback hosts
-    /// (AR-001 opt-in, `--allow-host`).
+    /// (opt-in, `--allow-host`).
     pub allowed_hosts: Vec<String>,
 }
 

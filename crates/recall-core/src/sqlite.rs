@@ -576,7 +576,7 @@ impl SqliteStore {
             vector_cache: std::cell::RefCell::new(None),
             allow_dim_mismatch: std::cell::Cell::new(false),
         };
-        // Forensic hygiene for the in-place plaintext→keyed upgrade (AR-013):
+        // Forensic hygiene for the in-place plaintext→keyed upgrade:
         // while plaintext rows are rewritten, freed pages must be zero-filled
         // rather than left with recoverable plaintext. Scoped to the upgrade
         // window — steady-state keyed rows are ciphertext, so deletes have
@@ -618,7 +618,7 @@ impl SqliteStore {
             (Some(_), Some(AT_REST_ENC)) => {
                 let key = self.key.as_ref().expect("checked above");
                 if !self.key_check_matches(key)? {
-                    // Stores written before key separation (AR-002) sealed the
+                    // Stores written before key separation sealed the
                     // key check with the raw master key as AEAD key. If that
                     // legacy layout opens the database, migrate it to the
                     // derived subkeys; anything else is a wrong key.
@@ -678,7 +678,7 @@ impl SqliteStore {
         }
     }
 
-    /// One-time migration for stores written before key separation (AR-002),
+    /// One-time migration for stores written before key separation,
     /// where the raw master key served as both AEAD and HMAC key. Decrypts
     /// every row with the legacy key, re-seals it under the derived subkeys,
     /// recomputes the FTS token digests, and re-wraps the key-check value —
@@ -1279,7 +1279,7 @@ impl Store for SqliteStore {
         // `usize as i64` would wrap values above i64::MAX negative, and SQLite
         // treats a negative LIMIT as unlimited — the exact hazard the REST/MCP
         // MAX_PAGE_LIMIT clamp guards against. Saturate here too so the store
-        // itself can never produce a negative LIMIT bind (AR-004).
+        // itself can never produce a negative LIMIT bind.
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let offset = i64::try_from(offset).unwrap_or(i64::MAX);
         let rows = match ns {
@@ -1587,7 +1587,7 @@ impl Store for SqliteStore {
         hits.truncate(p.k);
         let hits: Vec<RecallHit> = hits.into_iter().map(|(_, hit)| hit).collect();
 
-        // `last_accessed_at` is maintained at write time only (AR-018): every
+        // `last_accessed_at` is maintained at write time only: every
         // consumer of the column was removed with v0.2's eviction plans, so
         // recalls no longer pay a batched UPDATE (write amplification + WAL
         // churn in keyed mode) to keep an unread value fresh. The column
@@ -2169,7 +2169,7 @@ mod tests {
 
     #[test]
     fn list_memories_saturates_wrapping_limit_and_offset() {
-        // AR-004 root cause: `usize::MAX as i64` bound -1, which SQLite reads
+        // Root cause: `usize::MAX as i64` bound -1, which SQLite reads
         // as "unlimited". The bind must saturate instead of wrapping.
         let s = store();
         ns(&s, "w");
@@ -2407,7 +2407,7 @@ mod tests {
         assert!(pinned_hit.breakdown.total > target_hit.breakdown.total);
         assert!(target_hit.breakdown.total > stale_hit.breakdown.total);
 
-        // `last_accessed_at` is write-time only now (AR-018): recall neither
+        // `last_accessed_at` is write-time only now: recall neither
         // touches it on disk nor rewrites the returned hits.
         assert_eq!(
             target_hit.memory.last_accessed_at,
@@ -2807,7 +2807,7 @@ mod tests {
 
     #[test]
     fn keyed_upgrade_shreds_plaintext_from_the_database_file() {
-        // AR-013 regression: the in-place plaintext→keyed upgrade must not
+        // Regression: the in-place plaintext→keyed upgrade must not
         // leave the marker text recoverable in the main database file, and
         // the WAL must be truncated so plaintext-era frames cannot linger in
         // the sidecar.

@@ -56,7 +56,7 @@ pub trait Store: Send {
     /// Hybrid recall: FTS5 keyword candidates merged with a brute-force cosine scan,
     /// ranked by [`crate::scorer::HybridScorer`], each hit carrying its score breakdown.
     /// `query_embedding` of `None`/empty disables the vector term for this query.
-    /// Recall is read-only over `last_accessed_at` (write-time only, AR-018).
+    /// Recall is read-only over `last_accessed_at` (write-time only).
     fn recall(
         &self,
         namespace: &str,
@@ -68,7 +68,7 @@ pub trait Store: Send {
 
     /// Run `f` inside a single write transaction: either every change `f`
     /// makes commits, or (on error) none of it does. Multi-step writes such
-    /// as import (AR-023) must use this so a failure never leaves partial
+    /// as import must use this so a failure never leaves partial
     /// state behind.
     /// Does not nest: calling it inside another `write_tx` closure fails
     /// before the inner closure runs.

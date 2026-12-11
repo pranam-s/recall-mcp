@@ -1,4 +1,4 @@
-//! Property-based tests for the token-bucket rate limiter (AR-007). Time
+//! Property-based tests for the token-bucket rate limiter. Time
 //! passes between real `Instant`s, so the properties are stated to be robust
 //! to small refills rather than assuming a frozen clock.
 

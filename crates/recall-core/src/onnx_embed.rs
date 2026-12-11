@@ -142,7 +142,7 @@ impl Embedder for OnnxEmbedder {
 
     fn embedding_invertible(&self) -> bool {
         // Dense MiniLM-class vectors: embedding-inversion attacks (vec2text-
-        // style) recover input text with usable fidelity (AR-003, D-014).
+        // style) recover input text with usable fidelity (D-014).
         true
     }
 

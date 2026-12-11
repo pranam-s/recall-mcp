@@ -1,4 +1,4 @@
-//! Host/Origin request guard (adversarial review AR-001).
+//! Host/Origin request guard.
 //!
 //! The default install binds `127.0.0.1` with auth off. Without this guard any
 //! web page the user visits could script `fetch("http://127.0.0.1:8787/...")`

@@ -73,7 +73,7 @@ pub async fn create_memory(
     }
     // A caller-supplied vector of the wrong length would silently zero every
     // cosine against this store's embedder (the mismatch rule returns 0.0) —
-    // reject it instead of accepting silent scoring loss (AR-005).
+    // reject it instead of accepting silent scoring loss.
     if let Some(vec) = &body.embedding
         && vec.len() != state.embedder.dimensions()
     {

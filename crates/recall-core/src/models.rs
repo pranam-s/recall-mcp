@@ -25,7 +25,7 @@ pub struct Memory {
     pub source: String,
     pub pinned: bool,
     pub created_at: i64,
-    /// Last-write timestamp (AR-018): recalls no longer refresh it — the
+    /// Last-write timestamp: recalls no longer refresh it — the
     /// write was pure amplification with no consumer. Kept as the hook for a
     /// future eviction/recency-of-use policy.
     pub last_accessed_at: i64,
@@ -89,7 +89,7 @@ pub struct ScoreBreakdown {
     /// Cosine similarity between query and memory embeddings in `[-1,1]`.
     /// Zero also when a keyword hit falls outside the `scan_cap` vector-scan
     /// window (namespaces larger than the cap, default 10 000 — documented
-    /// approximation, AR-015).
+    /// approximation).
     pub vector: f64,
     /// Recency factor `exp(-days/tau)` in `(0,1]`; 0 when decay is disabled.
     pub recency: f64,

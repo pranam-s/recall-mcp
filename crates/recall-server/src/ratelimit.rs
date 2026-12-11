@@ -2,7 +2,7 @@
 //!
 //! One bucket per validated configured API key, and one shared `anonymous`
 //! bucket for every missing, invalid, or unauthenticated request. The limiter
-//! is layered outside auth (AR-012), so wrong-key requests are throttled by the
+//! is layered outside auth, so wrong-key requests are throttled by the
 //! anonymous bucket and rotating forged keys cannot create fresh buckets.
 //! Zero dependencies: the bucket math is a few lines and windows-gnu-safe;
 //! burst/refill are configured explicitly in `ServerConfig`.

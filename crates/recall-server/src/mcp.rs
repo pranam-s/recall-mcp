@@ -699,7 +699,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_memories_caps_the_limit_instead_of_dumping_the_namespace() {
-        // AR-004 regression: a wrapped `usize::MAX` limit used to reach SQLite
+        // Regression: a wrapped `usize::MAX` limit used to reach SQLite
         // as LIMIT -1 (= unlimited) and one tool call could materialize the
         // whole namespace. The MCP clamp is now the token-efficient 100.
         let state = test_state();

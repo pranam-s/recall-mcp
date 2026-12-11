@@ -1,4 +1,4 @@
-//! Property-based tests (adversarial review AR-007): exact invariants that
+//! Property-based tests: exact invariants that
 //! example-based tests only spot-check, checked over many generated inputs.
 
 use proptest::prelude::*;
@@ -9,7 +9,7 @@ use recall_core::{capture, models::Weights, sqlite::build_fts_query, util::token
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
 
-    /// Crypto roundtrip (AR-007): `decrypt(ctx, encrypt(ctx, pt)) == pt` for
+    /// Crypto roundtrip: `decrypt(ctx, encrypt(ctx, pt)) == pt` for
     /// arbitrary UTF-8, the blob always wears the encrypted shape, and a
     /// different AAD context always fails.
     #[test]
@@ -28,7 +28,7 @@ proptest! {
             "ciphertext must not decrypt under a different AAD context");
     }
 
-    /// FTS builder (AR-007): the output is always valid MATCH syntax — a
+    /// FTS builder: the output is always valid MATCH syntax — a
     /// double-quoted OR of terms with no embedded quote that could break the
     /// phrase or inject an operator — and deterministic. In keyed mode every
     /// term is a 32-hex digest and never equals its input token.
@@ -62,7 +62,7 @@ proptest! {
         }
     }
 
-    /// Chunking (AR-007): every chunk respects `max_chars` (char-counted,
+    /// Chunking: every chunk respects `max_chars` (char-counted,
     /// unicode-safe), rejoining preserves all non-whitespace content, and the
     /// function is deterministic with empty → empty.
     #[test]
@@ -87,7 +87,7 @@ proptest! {
         prop_assert_eq!(chunks, again, "chunking must be deterministic");
     }
 
-    /// Scorer (AR-007): the total is exactly the weighted sum of the rendered
+    /// Scorer: the total is exactly the weighted sum of the rendered
     /// components, each component stays in its documented bound, future
     /// timestamps clamp to recency 1.0, and scoring is deterministic.
     #[test]

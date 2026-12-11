@@ -38,7 +38,7 @@ pub const DEFAULT_BODY_LIMIT_BYTES: usize = 1024 * 1024;
 /// `usize` limit near `usize::MAX` would wrap negative through the store's
 /// `i64` `LIMIT` bind and SQLite's "negative = unlimited" rule would
 /// materialize an entire namespace into one response — a memory-exhaustion
-/// DoS and an unbounded dump into an agent's context (AR-004).
+/// DoS and an unbounded dump into an agent's context.
 pub const MAX_PAGE_LIMIT: usize = 10_000;
 
 /// Apply the shared pagination clamp: caller limit (or the surface default)
@@ -168,12 +168,12 @@ pub struct ServerConfig {
     /// CLI resolves `--embedder` / env / config-file into this; the default
     /// is the offline `HashEmbedder`.
     pub embedder: Arc<dyn recall_core::Embedder>,
-    /// Browser origins allowed to call the API cross-origin (AR-001 opt-in,
+    /// Browser origins allowed to call the API cross-origin (opt-in,
     /// CLI `--allow-origin`). Empty keeps the same-origin default: no CORS
     /// headers are emitted and foreign `Origin` requests are rejected.
     pub allowed_origins: Vec<String>,
-    /// Extra `Host` values the guard accepts besides loopback hosts (AR-001
-    /// opt-in, CLI `--allow-host`) for non-loopback bindings.
+    /// Extra `Host` values the guard accepts besides loopback hosts
+    /// (opt-in, CLI `--allow-host`) for non-loopback bindings.
     pub allowed_hosts: Vec<String>,
 }
 
@@ -208,7 +208,7 @@ impl Default for ServerConfig {
     }
 }
 
-/// CORS policy for the configured opt-in origins (AR-001). The same-origin
+/// CORS policy for the configured opt-in origins. The same-origin
 /// default emits no CORS headers at all: the production web UI is served
 /// same-origin and the Vite dev server proxies `/v1`, so nothing needs
 /// cross-origin permissions unless the operator lists origins here.
@@ -282,7 +282,7 @@ pub fn build_router(store: recall_core::SharedStore, config: &ServerConfig) -> R
         .route("/v1/capture", post(api::capture))
         .route("/v1/stats", get(api::stats))
         .route("/metrics", get(api::metrics))
-        // The limiter wraps auth (runs before it, AR-012): wrong/missing keys
+        // The limiter wraps auth (runs before it): wrong/missing keys
         // consume the anonymous bucket, so brute-force key guessing costs the
         // attacker requests even with auth enabled.
         .layer(auth.clone())
@@ -312,7 +312,7 @@ pub fn build_router(store: recall_core::SharedStore, config: &ServerConfig) -> R
         // JSON error contract inside the guard: framework rejections become
         // `{"error": ...}` before they leave the router.
         .layer(axum::middleware::from_fn(jsonify_framework_errors))
-        // Host/Origin guard (AR-001): foreign hosts and cross-origin browser
+        // Host/Origin guard: foreign hosts and cross-origin browser
         // requests are rejected before any other layer runs.
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -455,7 +455,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_api_key_requests_are_rate_limited() {
-        // AR-012 regression: with auth on, wrong/missing-key requests used to
+        // Regression: with auth on, wrong/missing-key requests used to
         // be rejected by the auth layer before the limiter was consulted, so
         // brute-force key guessing cost nothing. The limiter now wraps auth:
         // after the anonymous bucket is drained, guesses get 429, not 401.
@@ -628,11 +628,11 @@ mod tests {
         );
     }
 
-    // ---- AR-001 regressions: the loopback default is not web-page-reachable ----
+    // ---- Regressions: the loopback default is not web-page-reachable ----
 
     #[test]
     fn page_limit_clamps_wrap_sized_requests() {
-        // The exact AR-004 hazard: usize::MAX as i64 wraps to -1, which SQLite
+        // The exact hazard: usize::MAX as i64 wraps to -1, which SQLite
         // treats as an unlimited LIMIT.
         assert_eq!(page_limit(Some(usize::MAX), 50), MAX_PAGE_LIMIT);
         assert_eq!(page_limit(Some(MAX_PAGE_LIMIT + 1), 50), MAX_PAGE_LIMIT);

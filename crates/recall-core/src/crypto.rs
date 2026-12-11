@@ -6,7 +6,7 @@
 //!   subkeys are derived once with HKDF-SHA256 and distinct info labels
 //!   (`recall-mcp:v1:aead` for the AEAD, `recall-mcp:v1:fts-mac` for the
 //!   HMAC) so a future break in one primitive cannot cascade into the other
-//!   (key separation, AR-002). Stores written before this derivation used the
+//!   (key separation). Stores written before this derivation used the
 //!   raw master key for both; [`crate::sqlite::SqliteStore::open_with_key`]
 //!   detects them via the stored key check and migrates them transparently.
 //! - `memories.text` is stored as `enc:v1:<base64(nonce || ciphertext || tag)>`

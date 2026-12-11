@@ -131,7 +131,7 @@ async fn memory_create_list_delete_with_validation() {
         "HashEmbedder must embed on create"
     );
 
-    // AR-005: a caller-supplied vector whose length differs from the
+    // A caller-supplied vector whose length differs from the
     // configured embedder's dims would silently zero every cosine — reject
     // with 400 instead of accepting silent scoring loss.
     let (status, body) = json_response(

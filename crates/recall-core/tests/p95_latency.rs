@@ -8,7 +8,7 @@
 //! Release mode is required: the metric is the production latency budget and
 //! debug-build numbers are not meaningful. The timing covers the full
 //! `Store::recall` call (FTS pass + brute-force cosine scan + scoring;
-//! recalls are read-only since AR-018 removed the access-time refresh);
+//! recalls are read-only since the access-time refresh was removed);
 //! query embedding happens before the timed region and is reported
 //! separately for context.
 //!

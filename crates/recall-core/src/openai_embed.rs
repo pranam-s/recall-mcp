@@ -16,8 +16,8 @@ pub struct OpenAIEmbedder {
     model: String,
     dims: usize,
     /// Shared HTTP client: reqwest pools connections per client, so building
-    /// one per embed call paid TLS/DNS setup on every single embedding
-    /// (AR-016). Built once here; capturing a 50-chunk transcript reuses it
+    /// one per embed call paid TLS/DNS setup on every single embedding.
+    /// Built once here; capturing a 50-chunk transcript reuses it
     /// for all 50 calls.
     client: reqwest::blocking::Client,
 }
@@ -123,7 +123,7 @@ impl OpenAIEmbedder {
     /// vector must have exactly `expected_dims` entries: a mismatch would
     /// otherwise silently zero every cosine against stored vectors (the
     /// mismatch rule returns 0.0 for different lengths), degrading recall to
-    /// keyword-only with no error anywhere (AR-005). Fail loudly instead.
+    /// keyword-only with no error anywhere. Fail loudly instead.
     pub(crate) fn parse_response(body: &str, expected_dims: usize) -> Result<Vec<f32>> {
         let parsed: EmbeddingResponse = serde_json::from_str(body)
             .map_err(|e| RecallError::Embedder(format!("bad embedding response: {e}")))?;
@@ -164,7 +164,7 @@ impl Embedder for OpenAIEmbedder {
     fn embedding_invertible(&self) -> bool {
         // Dense API embeddings (text-embedding-3-class): published
         // embedding-inversion attacks recover input text with usable
-        // fidelity (AR-003, D-014).
+        // fidelity (D-014).
         true
     }
 
@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn parse_response_rejects_dimension_mismatch_instead_of_silently_zeroing() {
-        // AR-005: a 1536-dim API response while 512 dims are configured used
+        // A 1536-dim API response while 512 dims are configured used
         // to be accepted verbatim; every stored cosine then silently returned
         // 0.0 (the length-mismatch rule) and recall degraded to keyword-only
         // with no error anywhere.

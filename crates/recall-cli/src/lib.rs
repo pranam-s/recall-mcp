@@ -461,7 +461,7 @@ fn memory_json(mut value: serde_json::Value, show_embedding: bool) -> Result<ser
 
 /// Write a file restricted to the current user where the OS supports it
 /// (POSIX 0600; Windows uses the default user-profile ACLs). Used for
-/// plaintext exports so sensitive backups are not world-readable (AR-021).
+/// plaintext exports so sensitive backups are not world-readable.
 fn write_private(path: &PathBuf, bytes: &[u8]) -> Result<()> {
     #[cfg(unix)]
     {
@@ -663,7 +663,7 @@ fn serve_config(
     let embedder_name = embedder_name(args.embedder.as_deref(), file.embedder.as_deref())?;
     let embedder = recall_core::select_embedder(&embedder_name)
         .with_context(|| format!("select embedder {embedder_name:?}"))?;
-    // Cross-origin opt-in (AR-001): flags replace the config-file list; every
+    // Cross-origin opt-in: flags replace the config-file list; every
     // entry is trimmed and validated so a typo fails the startup, not the
     // first request.
     let allow_origin: Vec<String> = if args.allow_origin.is_empty() {
@@ -695,7 +695,7 @@ fn serve_config(
 }
 
 async fn serve(args: &ServeArgs, config_file: Option<&PathBuf>) -> Result<()> {
-    // AR-003 honesty notice: with encryption at rest enabled, a dense neural
+    // Honesty notice: with encryption at rest enabled, a dense neural
     // embedder still leaks memory text through the plaintext embedding
     // (published embedding-inversion attacks). Say so at startup instead of
     // letting the D-014 caveat hide in the docs.
@@ -1131,7 +1131,7 @@ pub async fn run() -> Result<()> {
                 Some(path) => {
                     // Exports are plaintext JSON by design (D-014) — write
                     // them owner-only where the OS allows, and say so in the
-                    // success line (AR-021).
+                    // success line.
                     write_private(path, json.as_bytes())
                         .with_context(|| format!("write {}", path.display()))?;
                     print_stderr(&format!(

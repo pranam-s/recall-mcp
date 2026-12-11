@@ -49,7 +49,7 @@ pub trait Embedder: Send + Sync {
     /// partially reverse into text. The server/CLI use this to warn when
     /// keyed (encrypted-at-rest) mode runs with such an embedder: the stored
     /// plaintext embedding then leaks memory text despite the AEAD layer
-    /// (AR-003, D-014). Lexical embedders (hash) are not invertible this way.
+    /// (D-014). Lexical embedders (hash) are not invertible this way.
     fn embedding_invertible(&self) -> bool {
         false
     }
@@ -220,7 +220,7 @@ pub fn select_embedder(name: &str) -> Result<std::sync::Arc<dyn Embedder>> {
 /// OpenAI's endpoint), `RECALL_MCP_OPENAI_DIMS` (default 1536). `DIMS` must
 /// match what the model/endpoint actually returns — every response vector is
 /// validated against it and a mismatch fails loudly instead of silently
-/// zeroing all vector scores (AR-005).
+/// zeroing all vector scores.
 #[cfg(feature = "openai")]
 fn openai_from_env() -> Result<crate::openai_embed::OpenAIEmbedder> {
     let api_key = std::env::var("RECALL_MCP_OPENAI_API_KEY").unwrap_or_default();

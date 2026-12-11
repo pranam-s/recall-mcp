@@ -1,4 +1,4 @@
-# cargo-mutants configuration (adversarial review AR-006).
+# cargo-mutants configuration.
 #
 # Mutation testing gates the review-named pure-logic modules: the crypto
 # primitives (digest truncation, nonce/AAD construction, prefix checks) and

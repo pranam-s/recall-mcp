@@ -58,7 +58,7 @@ fn to_new(memory: &Memory, namespace: &str) -> NewMemory {
 
 /// Import an export: namespaces are created if missing, memories keep their ids
 /// and timestamps; duplicates are skipped, never overwritten. The whole import
-/// runs in one transaction (AR-023): a failure anywhere — a dangling namespace
+/// runs in one transaction: a failure anywhere — a dangling namespace
 /// reference, an invalid row — rolls back every change instead of leaving a
 /// partially imported store behind.
 pub fn import(store: &dyn Store, data: &ExportData) -> Result<ImportReport> {
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn failed_import_is_atomic_and_leaves_no_partial_state() {
-        // AR-023 regression: an invalid row mid-import used to abort with the
+        // Regression: an invalid row mid-import used to abort with the
         // earlier rows already committed. The whole import must roll back.
         let dst = SqliteStore::open_in_memory().unwrap();
         let data = ExportData {
