@@ -12,6 +12,20 @@ handshake answers `2025-11-25` (D-004). The web UI uses React 19, Vite 8,
 TypeScript, and Tailwind 4. Tests run with `cargo test`, coverage with
 `cargo llvm-cov`, and browser tests with Playwright and axe.
 
+## Contents
+
+- [What the system is](#what-the-system-is)
+- [Layering](#layering)
+- [Data model](#data-model)
+- [Recall path](#recall-path)
+- [Encryption at rest (D-014)](#encryption-at-rest-d-014)
+- [Embedders](#embedders)
+- [HTTP and MCP surfaces](#http-and-mcp-surfaces)
+- [Capture](#capture)
+- [Validation and limits](#validation-and-limits)
+- [Testing strategy](#testing-strategy)
+- [Known limitations](#known-limitations)
+
 ## What the system is
 
 A local-first semantic memory broker packaged three ways from one core: an MCP

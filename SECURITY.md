@@ -40,6 +40,7 @@ Encryption at rest uses AEAD over memory text with keyed FTS token digests. Ever
 plaintext-to-keyed upgrade runs a forensic VACUUM and WAL truncate.
 
 Responses carry CSP, nosniff, frame denial, a referrer policy, COOP/CORP, a
-permissions policy, and `Cache-Control: no-store` on API responses.
+permissions policy, and `Cache-Control: no-store` on API, MCP, and metrics
+responses.
 
 Maintainers run `cargo audit`, `cargo deny check`, and `npm audit` locally.

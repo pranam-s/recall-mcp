@@ -47,4 +47,6 @@ Six MCP tools: `remember`, `recall`, `forget`, `update_memory`,
 
 - [CLI reference](references/cli.md)
 - [MCP tools reference](references/mcp.md)
-- Project docs: `docs/clients.md`, `docs/TOKEN-EFFICIENCY.md`
+- Project docs, from a repository checkout of Recall-MCP: `docs/clients.md`
+  and `docs/TOKEN-EFFICIENCY.md`. A standalone copy of this skill does not
+  include those project docs.

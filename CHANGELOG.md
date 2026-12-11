@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## Unreleased
 
 ### Changed
 
@@ -24,7 +24,7 @@ All notable changes to this project are documented here. The format follows
 - `server.json` no longer lists the unpublished cargo package; the entry
   returns once the crates are published.
 
-## [0.5.0] - 2026-11-08
+## 0.5.0 - 2026-11-08
 
 First public release, tagged `v0.5.0`. 0.4.0 was never tagged or published.
 
@@ -99,7 +99,7 @@ First public release, tagged `v0.5.0`. 0.4.0 was never tagged or published.
 - The crates.io packages are not published yet.
 - No Docker image is published.
 
-## [0.4.0] - 2026-09-20
+## 0.4.0
 
 Never tagged or published. The work that led to 0.5.0 included:
 
@@ -121,7 +121,7 @@ Never tagged or published. The work that led to 0.5.0 included:
 - The README was rebuilt for public release, and `CONTRIBUTING.md` and `ideas.md`
   were added.
 
-## [0.3.1] - 2026-09-18
+## 0.3.1 - 2026-09-18
 
 - Adversarial hardening: a same-origin CORS default with Host validation, HKDF key
   separation with a store migration, OpenAI dimension validation, MCP and REST
@@ -137,15 +137,15 @@ Never tagged or published. The work that led to 0.5.0 included:
 - The repository moved to GitHub at `pranam-s/recall-mcp`, and the README and
   CITATION URLs were updated.
 
-## [0.3.0] - 2026-09-07
+## 0.3.0 - 2026-09-07
 
 - Production hardening: rate limiting, `/metrics`, transcript capture, and hot
   backup.
 
-## [0.2.0] - 2026-09-06
+## 0.2.0 - 2026-09-06
 
 - Status and evaluation work.
 
-## [0.1.0]
+## 0.1.0
 
 - Initial implementation.

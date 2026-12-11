@@ -24,9 +24,11 @@ recall export --out backup.json
 recall import --file backup.json
 recall backup --out snapshot.db
 recall vacuum
-recall serve --bind 127.0.0.1:8787 --db recall.db --web-dir web/dist
+recall serve --bind 127.0.0.1:8787 --db recall.db --web-dir <path-to-built-web-dist>
 recall serve --stdio --db recall.db
 ```
+
+For `--web-dir`, use a built `web/dist` directory from a repository checkout.
 
 `capture --file` expects a JSON array of `{"role","content","at"}` messages.
 `role` and `at` are optional.

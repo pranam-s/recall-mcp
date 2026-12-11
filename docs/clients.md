@@ -24,7 +24,20 @@ answered with `2025-11-25`, the newest version that still uses a handshake
 (D-004).
 
 If `RECALL_MCP_API_KEY` is set, HTTP clients must send it as
-`X-API-Key: <key>` or `Authorization: Bearer <key>`.
+`X-API-Key: <key>` or `Authorization: Bearer <key>`. The API-key header in
+the HTTP examples below is only needed when the server was started with an
+API key. With no API key set, omit the header.
+
+## Contents
+
+- [Claude Code](#claude-code)
+- [Codex](#codex)
+- [Cursor](#cursor)
+- [OpenCode v2](#opencode-v2)
+- [Warp](#warp)
+- [Antigravity](#antigravity)
+- [Agent skill](#agent-skill)
+- [Troubleshooting](#troubleshooting)
 
 ## Claude Code
 
