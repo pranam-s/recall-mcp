@@ -25,6 +25,9 @@ pub fn chunk_text(text: &str, max_chars: usize) -> Result<Vec<String>> {
     }
     let mut chunks: Vec<String> = Vec::new();
     let mut current = String::new();
+    // Char length tracked incrementally: recounting `current` for every
+    // piece made chunking quadratic on large inputs.
+    let mut current_len = 0usize;
     for piece in pieces(text, max_chars) {
         let piece = piece.trim();
         if piece.is_empty() {
@@ -34,27 +37,29 @@ pub fn chunk_text(text: &str, max_chars: usize) -> Result<Vec<String>> {
         if piece_len > max_chars {
             // Sentence enders were exhausted; hard-wrap the remainder.
             for part in hard_wrap(piece, max_chars) {
-                finish_current(&mut current, &mut chunks);
+                finish_current(&mut current, &mut current_len, &mut chunks);
                 chunks.push(part);
             }
             continue;
         }
-        let current_len = current.chars().count();
         if !current.is_empty() && current_len + 1 + piece_len > max_chars {
-            finish_current(&mut current, &mut chunks);
+            finish_current(&mut current, &mut current_len, &mut chunks);
         }
         if !current.is_empty() {
             current.push(' ');
+            current_len += 1;
         }
         current.push_str(piece);
+        current_len += piece_len;
     }
-    finish_current(&mut current, &mut chunks);
+    finish_current(&mut current, &mut current_len, &mut chunks);
     Ok(chunks)
 }
 
-fn finish_current(current: &mut String, chunks: &mut Vec<String>) {
+fn finish_current(current: &mut String, current_len: &mut usize, chunks: &mut Vec<String>) {
     if !current.is_empty() {
         chunks.push(std::mem::take(current));
+        *current_len = 0;
     }
 }
 
@@ -98,10 +103,15 @@ fn sentences(text: &str) -> Vec<String> {
 fn hard_wrap(text: &str, max_chars: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut part = String::new();
+    // Incremental counter (recounting the part after every char was
+    // quadratic); output is byte-identical to the recounting version.
+    let mut part_len = 0usize;
     for c in text.chars() {
         part.push(c);
-        if part.chars().count() == max_chars {
+        part_len += 1;
+        if part_len == max_chars {
             out.push(std::mem::take(&mut part));
+            part_len = 0;
         }
     }
     if !part.is_empty() {
@@ -154,6 +164,34 @@ mod tests {
             chunks,
             vec!["w".repeat(100), "w".repeat(100), "w".repeat(50)]
         );
+    }
+
+    #[test]
+    fn large_inputs_chunk_correctly_without_losing_content() {
+        // No wall-clock assertion: correctness at scale (the incremental
+        // counters keep this linear; the previous recount-per-char wrap
+        // crawled on inputs like these).
+        let big = "w".repeat(200_000);
+        let chunks = chunk_text(&big, 100).unwrap();
+        assert_eq!(chunks.len(), 2000);
+        assert!(chunks.iter().all(|c| c.len() == 100));
+        assert_eq!(chunks.concat(), big);
+
+        let text = "alpha beta. ".repeat(20_000);
+        let chunks = chunk_text(&text, 100).unwrap();
+        assert!(
+            chunks.iter().all(|c| c.chars().count() <= 100),
+            "{chunks:?}"
+        );
+        assert_eq!(chunks.join(" ").split_whitespace().count(), 40_000);
+
+        let uni = "\u{e9}".repeat(50_000);
+        let chunks = chunk_text(&uni, 250).unwrap();
+        assert_eq!(
+            chunks.iter().map(|c| c.chars().count()).sum::<usize>(),
+            50_000
+        );
+        assert!(chunks.iter().all(|c| c.chars().count() <= 250));
     }
 
     #[test]
