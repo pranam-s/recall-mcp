@@ -3,7 +3,12 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
   timeout: 30_000,
-  retries: 0,
+  // The two webServer instances share one Rust binary and throwaway DBs;
+  // serial execution keeps the e2e state deterministic.
+  fullyParallel: false,
+  workers: 1,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 2 : 0,
   webServer: [
     {
       command: "node ./e2e/serve.mjs",
@@ -21,7 +26,11 @@ export default defineConfig({
   ],
   use: {
     baseURL: "http://127.0.0.1:8799",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
     ...devices["Desktop Chrome"],
   },
-  reporter: [["list"]],
+  reporter: process.env.CI
+    ? [["list"], ["html", { open: "never" }]]
+    : [["list"]],
 });
