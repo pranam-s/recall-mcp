@@ -13,3 +13,14 @@ spikes/onnx-spike/ort-bin/
 mutants.out
 mutants.out.old
 lcov.info
+.env.*
+*.db-journal
+*.sqlite3
+*.key
+*.pem
+id_rsa*
+secrets*.json
+*.log
+*.bak
+*~
+.ruff_cache/
