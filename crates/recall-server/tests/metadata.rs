@@ -119,6 +119,11 @@ fn version_is_consistent_across_release_metadata() {
         readme.contains(&format!("Status: **{version}")),
         "README status must name {version}"
     );
+    let clients = read("docs/clients.md");
+    assert!(
+        clients.contains(&format!("\"version\":\"{version}\"")),
+        "docs/clients.md healthz reply must name version {version}"
+    );
     assert!(
         repo_root()
             .join(format!("releases/NOTES-{version}.md"))

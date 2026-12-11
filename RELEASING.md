@@ -13,9 +13,11 @@ has not produced a release yet.
 ## Publishing setup
 
 The crates.io packages have not been published. `server.json` carries no
-`packages` entry until they are published; add the cargo package entry back
-after publish. Do not submit `server.json` to the MCP registry until they are:
-a cargo package entry points at crates.io and will not resolve before then.
+`packages` entry until they are published. Add the cargo package entry back
+only after the crates.io publish resolves, with identifier `recall-mcp-cli`,
+the published version, stdio transport, and `serve --stdio` arguments. Do not
+submit `server.json` to the MCP registry until then: a cargo package entry
+points at crates.io and will not resolve before then.
 The release workflow's publish job needs:
 
 - a crates.io API token with publish rights for `recall-mcp-core`,
@@ -30,23 +32,36 @@ provenance attestations, and creates the GitHub release from the notes file.
 
 ## Version pins
 
-Set the version to `X.Y.Z` in:
+Set the version to `X.Y.Z` in each place below. The Check column names what
+verifies it. Workflow grep is the release workflow verify job. Cargo test is
+the metadata guard in `crates/recall-server/tests/metadata.rs`. Manual means
+a person checks it before tagging, because no automated check covers it yet.
 
-- `[workspace.package] version` in `Cargo.toml`;
-- the path-dependency `version` fields;
-- `Cargo.lock` (run `cargo check --locked` after the manifest change);
-- the `info.version` field in `crates/recall-server/src/openapi.json`;
-- the MCP `version` literal in `crates/recall-server/src/mcp.rs`;
-- `CITATION.cff` (`version` and `date-released`);
-- `server.json` (the top-level `version` now, and the package entry's
-  `version` once a package is added back after publish);
-- `web/package.json`;
-- the README status line and `CHANGELOG.md`;
-- `releases/NOTES-X.Y.Z.md`.
+| Place | Check |
+|---|---|
+| `[workspace.package] version` in `Cargo.toml` | workflow grep and cargo test metadata guard |
+| Path-dependency `version` fields in `Cargo.toml` | manual |
+| `Cargo.lock` (run `cargo check --locked` after the manifest change) | manual |
+| `info.version` in `crates/recall-server/src/openapi.json` | workflow grep |
+| MCP `version` literal in `crates/recall-server/src/mcp.rs` | workflow grep |
+| `CITATION.cff` `version` | workflow grep and cargo test metadata guard |
+| `CITATION.cff` `date-released` | manual |
+| `server.json` top-level `version` | workflow grep and cargo test metadata guard |
+| Cargo package entry `version` in `server.json`, once added back after publish | cargo test metadata guard, when the entry is present |
+| OCI package entry in `server.json`, once added back after the image is published | cargo test metadata guard, when the entry is present |
+| `web/package.json` | manual |
+| README status line | cargo test metadata guard |
+| `CHANGELOG.md` | manual |
+| `releases/NOTES-X.Y.Z.md` exists | workflow check |
+| `releases/NOTES-X.Y.Z.md` content | manual |
+| Hardcoded version literal in `crates/recall-server/tests/metadata.rs` | cargo test metadata guard |
+| Healthz reply version in `docs/clients.md` | cargo test metadata guard |
 
-The release workflow checks the Cargo, OpenAPI, MCP, CITATION, `server.json`, and
-release-notes pins before it publishes or builds anything. `Cargo.lock`,
-`web/package.json`, the README, and `CHANGELOG.md` still need a manual check.
+The release workflow grep checks the Cargo workspace version, OpenAPI, MCP,
+CITATION version, `server.json` top-level version, and that the release notes
+file exists, before it publishes or builds anything. Cargo.lock, the path
+dependency fields, the CITATION date, `web/package.json`, the changelog, and
+the release notes content still need a manual check.
 
 ## Gates
 
@@ -123,9 +138,11 @@ recall recall --db smoke.db --namespace smoke --query release
 ## Docker
 
 The `Dockerfile` is in the repository, but no image is published, and `server.json`
-does not list an OCI package yet. When an image is published, add the OCI package
-to `server.json` with the release tag and the Dockerfile's
-`io.modelcontextprotocol.server.name` label.
+carries no OCI package entry yet. Add the OCI package entry back only after an
+image is published under the release tag, with identifier
+`ghcr.io/pranam-s/recall-mcp:X.Y.Z`, stdio transport, a `docker` runtime hint,
+`serve --stdio` arguments, and the Dockerfile's
+`io.modelcontextprotocol.server.name` label value as the server name.
 
 ## Rollback
 
