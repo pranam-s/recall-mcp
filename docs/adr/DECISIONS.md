@@ -10,7 +10,7 @@ the entry they amend, unless the 0.5.0 amendments list collects them.
 |---|---|---|---|
 | [D-001](#d-001-adr-001-rust-workspace-with-a-pure-core-crate) | Rust workspace with a pure-core crate | not recorded | current |
 | [D-002](#d-002-adr-002-amended-sqlite--fts5-brute-force-cosine-scan-instead-of-sqlite-vec) | SQLite with FTS5 and a brute-force cosine scan | not recorded | amended |
-| [D-003](#d-003-adr-003-hashembedder-default-openai-embedder-as-opt-in-feature) | HashEmbedder default and opt-in OpenAI embedder | not recorded | current |
+| [D-003](#d-003-adr-003-hashembedder-default-openai-embedder-as-opt-in-feature) | HashEmbedder default and opt-in OpenAI embedder | not recorded | amended |
 | [D-004](#d-004-adr-004-rmcp-320-sdk-no-hand-rolled-fallback) | rmcp SDK with no hand-rolled fallback | not recorded | amended |
 | [D-005](#d-005-adr-005-gnu-toolchain-on-windows-project-scoped) | Project-scoped GNU toolchain on Windows | not recorded | partly superseded |
 | [D-006](#d-006-adr-006-ui-is-a-pure-api-client-hand-written-openapi) | Web UI as a pure API client with hand-written OpenAPI | not recorded | current |

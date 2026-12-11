@@ -46,18 +46,18 @@ a person checks it before tagging, because no automated check covers it yet.
 | Place | Check |
 |---|---|
 | `[workspace.package] version` in `Cargo.toml` | workflow grep and cargo test metadata guard |
-| Path-dependency `version` fields in `Cargo.toml` | manual |
-| `Cargo.lock` (run `cargo check --locked` after the manifest change) | manual |
+| Path-dependency `version` fields in `Cargo.toml` | workflow grep |
+| `Cargo.lock` workspace blocks (run `cargo check --locked` after the manifest change) | workflow grep and the `--locked` builds |
 | `info.version` in `crates/recall-server/src/openapi.json` | workflow grep |
 | MCP `version` literal in `crates/recall-server/src/mcp.rs` | workflow grep |
 | `CITATION.cff` `version` | workflow grep and cargo test metadata guard |
-| `CITATION.cff` `date-released` | manual |
+| `CITATION.cff` `date-released` | workflow grep (format); the date value itself is manual |
 | `server.json` top-level `version` | workflow grep and cargo test metadata guard |
 | Cargo package entry `version` in `server.json`, once added back after publish | cargo test metadata guard, when the entry is present |
 | OCI package entry in `server.json`, once added back after the image is published | cargo test metadata guard, when the entry is present |
-| `web/package.json` | manual |
-| README status line | cargo test metadata guard |
-| `CHANGELOG.md` | manual |
+| `web/package.json` | workflow grep |
+| README status line | workflow grep and cargo test metadata guard |
+| `CHANGELOG.md` heading | workflow grep; the entries are manual |
 | `releases/NOTES-X.Y.Z.md` exists | workflow check |
 | `releases/NOTES-X.Y.Z.md` content | manual |
 | Hardcoded version literal in `crates/recall-server/tests/metadata.rs` | cargo test metadata guard |
@@ -70,8 +70,8 @@ anything: the `Cargo.toml` workspace and path-dependency versions, the
 line, the `CHANGELOG.md` heading, and that the release notes file exists. The
 `server.json` check counts one version pin while no packages entry exists;
 update it to two when the cargo package entry is added back after publish.
-The CITATION date itself, the README status date, and the release notes
-content still need a manual check.
+The CITATION date value itself, the changelog entries beyond the heading,
+and the release notes content still need a manual check.
 
 ## Gates
 
@@ -93,10 +93,18 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --locked
 cargo test --workspace --doc --locked
+cargo audit
+cargo deny check
+cargo llvm-cov -p recall-mcp-core --fail-under-lines 90 --fail-under-regions 90 --summary-only --locked
+cargo +1.89.0 check --workspace --all-targets --locked
+cargo +1.92.0 check --workspace --all-targets --all-features --locked
+npm ci && npm run build   (in web/)
 ```
 
 That verify step is the workflow check. The fuller local list in
-`CONTRIBUTING.md` also covers coverage, audit, deny, windows-gnu, and web.
+`CONTRIBUTING.md` additionally covers the windows-gnu test run and the
+Playwright suite with its axe scans; the workflow's web gate builds the UI
+but does not run the browser suite.
 
 ## Tag and GitHub release
 
