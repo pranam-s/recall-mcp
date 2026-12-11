@@ -1604,6 +1604,11 @@ impl Store for SqliteStore {
         embedder: &dyn Embedder,
         allow_mismatch: bool,
     ) -> Result<EmbedderStatus> {
+        // The allowance is per-check, not sticky: reset it on entry so a
+        // later strict or matching check in the same process cannot inherit
+        // an earlier operator override. The allowed branches below set it
+        // again only after recording the mismatch.
+        self.allow_dim_mismatch.set(false);
         let current = EmbedderMeta {
             fingerprint: embedder.fingerprint(),
             name: embedder.name().to_string(),
@@ -3776,6 +3781,27 @@ mod tests {
             )
             .unwrap();
         assert_eq!(updated.embedding.as_deref().map(|v| v.len()), Some(64));
+    }
+
+    #[test]
+    fn allow_mismatch_allowance_does_not_stick_to_later_checks() {
+        // Regression: the allowance flag was set on an allowed mismatch and
+        // never cleared, so a later strict check in the same process still
+        // admitted different-dimension writes.
+        let s = store();
+        ns(&s, "w");
+        s.check_embedder(&HashEmbedder::new_256(), false).unwrap();
+        let wrong = NewMemory {
+            embedding: Some(vec![0.1f32; 64]),
+            ..mem("w", "sixty four dims")
+        };
+        s.check_embedder(&HashEmbedder::new(64).unwrap(), true)
+            .unwrap();
+        assert!(s.insert_memory(&wrong).is_ok());
+        // A later check with the matching embedder clears the allowance:
+        // the strict dimension guard applies again.
+        s.check_embedder(&HashEmbedder::new_256(), false).unwrap();
+        assert!(s.insert_memory(&wrong).is_err(), "allowance must not stick");
     }
 
     #[test]
