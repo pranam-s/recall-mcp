@@ -1,6 +1,6 @@
 # Recall-MCP evaluation: 0.5.0
 
-The measured results on this page come from runs on 2026-12-12 in a Windows MSVC build with rustc 1.100.0 against commit `deef228`, the parent of the commit that pins these numbers, unless a row names another toolchain. No external
+The measured results on this page come from runs on 2026-12-12 in a Windows MSVC build with rustc 1.100.0 against commit `deef228`, unless a row names another toolchain. No external
 benchmark is claimed.
 
 ## Test suite
