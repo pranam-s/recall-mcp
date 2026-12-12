@@ -30,7 +30,7 @@ sha2 = "0.11"
 # tokenizers/onig under default-features = false, so tokenizers fails to
 # compile. Lift the cap together with a lock bump that adds its "onig"
 # feature (absent in 7.6.1) to the list below.
-fastembed = { version = ">=7, <7.8", default-features = false, features = [
+fastembed = { version = ">=7, <7.9", default-features = false, features = [
     "ort-load-dynamic",
     "hf-hub-rustls-tls",
 ], optional = true }
