@@ -6,12 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-documentation = "https://docs.rs/recall-mcp-core"
+publish = false
 description = "Pure domain layer for Recall-MCP: models, SQLite store with FTS5, embedders, explainable hybrid scorer"
-categories = ["database", "text-processing", "api-bindings"]
-keywords = ["mcp", "memory", "embeddings", "search", "agent"]
 readme = "../../README.md"
-include = ["src/**", "benches/**", "tests/**", "LICENSE", "../../README.md"]
 
 [dependencies]
 rusqlite = { workspace = true }
@@ -54,7 +51,7 @@ openai = ["dep:reqwest"]
 onnx = ["dep:fastembed"]
 
 # The lib target keeps the short name: integration tests and the CLI
-# import recall_core::/recall_server::, while the published package
+# import recall_core::/recall_server::, while the package
 # carries the recall-mcp- prefix (see workspace Cargo.toml).
 [lib]
 name = "recall_core"

@@ -18,7 +18,7 @@ result carries a score breakdown that shows how the rank was produced.
 |---|---|
 | docs/ARCHITECTURE.md | Layering, data model, recall path, encryption, embedders, surfaces, capture, validation, testing |
 | docs/EVALUATION.md | Measured test, coverage, retrieval, token, web, and dependency results |
-| docs/adr/DECISIONS.md | Decision records D-001 through D-021 and dated amendments |
+| docs/adr/DECISIONS.md | Decision records D-001 through D-022 and dated amendments |
 | docs/clients.md | MCP client configuration and troubleshooting |
 | docs/TOKEN-EFFICIENCY.md | Compact response formats and measured byte sizes |
 | evals/README.md | Retrieval fixtures, labelling rules, and results |
@@ -40,7 +40,7 @@ planning work.
 - Package names are `recall-mcp-core`, `recall-mcp-server`, and
   `recall-mcp-cli`; lib imports stay `recall_core` / `recall_server`. Binaries
   are `recall` and `recall-cli`.
-- Decisions live in docs/adr/DECISIONS.md (D-001 through D-021). Do not silently
+- Decisions live in docs/adr/DECISIONS.md (D-001 through D-022). Do not silently
   deviate: if a decision is wrong, propose a dated amendment first.
 
 ## Style guides (load before writing code)

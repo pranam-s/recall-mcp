@@ -6,12 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-documentation = "https://docs.rs/recall-mcp-server"
+publish = false
 description = "HTTP API and MCP transports (stdio, streamable HTTP) for Recall-MCP"
-categories = ["web-programming::http-server", "api-bindings"]
-keywords = ["mcp", "memory", "server", "axum", "agent"]
 readme = "../../README.md"
-include = ["src/**", "tests/**", "LICENSE", "../../README.md"]
 
 [dependencies]
 recall-core = { workspace = true }
@@ -34,7 +31,7 @@ mime = "0.3"
 proptest = "1"
 
 # The lib target keeps the short name: integration tests and the CLI
-# import recall_server::, while the published package carries the
+# import recall_server::, while the package carries the
 # recall-mcp- prefix (see workspace Cargo.toml).
 [lib]
 name = "recall_server"

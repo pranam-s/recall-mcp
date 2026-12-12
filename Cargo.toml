@@ -9,13 +9,14 @@ rust-version = "1.89"
 license = "MIT"
 repository = "https://github.com/pranam-s/recall-mcp"
 homepage = "https://github.com/pranam-s/recall-mcp"
-documentation = "https://docs.rs/recall-mcp-core"
 authors = ["Recall-MCP contributors"]
 
 [workspace.dependencies]
-# Published crate names carry the recall-mcp- prefix: `recall-server` and
-# `recall-cli` are already owned by unrelated projects on crates.io (pimlabs/
-# recall, OriginalMHV/recall; checked 2026-09-20). The keys keep the short
+# Crate names carry the recall-mcp- prefix as stable workspace package
+# identity. The short names `recall-server` and `recall-cli` are owned by
+# unrelated projects on crates.io (pimlabs/recall, OriginalMHV/recall;
+# checked 2026-09-20), which is why the prefixed names were chosen; the
+# crates are not published to crates.io (D-022). The keys keep the short
 # names so in-code imports (recall_core::, recall_server::) are untouched,
 # and the CLI binary keeps its user-facing `recall-cli` name.
 recall-core = { package = "recall-mcp-core", path = "crates/recall-core", version = "0.5.0" }

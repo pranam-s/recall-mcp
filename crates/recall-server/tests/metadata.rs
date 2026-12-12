@@ -51,10 +51,11 @@ fn version_is_consistent_across_release_metadata() {
         "server.json description must be 1..=100 characters: {}",
         server["description"]
     );
-    // Packages are optional until the crates and image are published; the
-    // registry schema does not require the key. When a package is present,
-    // its identifier, version, transport, and arguments must match the
-    // release it advertises.
+    // Packages are optional; the registry schema does not require the
+    // key, and server.json carries none by design (the crates are not
+    // published to crates.io, and no image is published yet). When a
+    // package is present, its identifier, version, transport, and
+    // arguments must match the release it advertises.
     let packages = match server.get("packages") {
         None => Vec::new(),
         Some(value) => value.as_array().expect("packages array").clone(),
@@ -80,25 +81,15 @@ fn version_is_consistent_across_release_metadata() {
             "the advertised OCI stdio package must run `serve --stdio`: {oci_args:?}"
         );
     }
-    // A cargo package is optional until the crates are published. When one
-    // is present, it must point at the CLI crate at this version and run it
-    // over stdio.
-    if let Some(cargo) = packages
-        .iter()
-        .find(|package| package["registryType"] == "cargo")
-    {
-        assert_eq!(cargo["identifier"], "recall-mcp-cli");
-        assert_eq!(cargo["version"], version);
-        assert_eq!(cargo["transport"]["type"], "stdio");
-        let cargo_args = cargo["packageArguments"]
-            .as_array()
-            .expect("cargo packageArguments array");
-        assert!(
-            cargo_args.iter().any(|a| a["value"] == "serve")
-                && cargo_args.iter().any(|a| a["name"] == "--stdio"),
-            "the advertised cargo stdio package must run `serve --stdio`: {cargo_args:?}"
-        );
-    }
+    // A cargo package would point at crates.io, where these crates are
+    // not published (D-022), so none may be advertised.
+    assert!(
+        packages
+            .iter()
+            .all(|package| package["registryType"] != "cargo"),
+        "server.json must not advertise a cargo package: the crates are not \
+         published to crates.io"
+    );
 
     let citation = read("CITATION.cff");
     assert!(

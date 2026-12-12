@@ -5,36 +5,31 @@ Rust crates, a web UI, and release archives.
 
 ## Shipped assets
 
-The v0.5.0 GitHub release carries `recall-mcp-windows-x86_64.zip` and
-`SHA256SUMS.txt`. The zip contains `recall.exe`, `recall-cli.exe`, `LICENSE`, and
-`README.md`. Those assets were built and uploaded by hand; the release workflow
-has not produced a release yet.
+A tagged release carries three archives (`recall-mcp-linux-x86_64.tar.gz`,
+`recall-mcp-windows-x86_64.zip`, `recall-mcp-macos-aarch64.tar.gz`), one
+CycloneDX SBOM per crate, and `SHA256SUMS.txt` over the assets. Each archive
+contains `recall` and `recall-cli` (`.exe` on Windows), `LICENSE`, and
+`README.md`. The release workflow builds and uploads them; the manual
+fallback is under Tag and GitHub release below.
 
 ## Publishing setup
 
-The crates.io packages have not been published. `server.json` carries no
-`packages` entry until they are published. Add the cargo package entry back
-only after the crates.io publish resolves, with identifier `recall-mcp-cli`,
-the published version, stdio transport, and `serve --stdio` arguments. Do not
-submit `server.json` to the MCP registry until then: a cargo package entry
-points at crates.io and will not resolve before then.
-The release workflow's publish job needs:
-
-- a crates.io API token with publish rights for `recall-mcp-core`,
-  `recall-mcp-server`, and `recall-mcp-cli`, stored as the
-  `CARGO_REGISTRY_TOKEN` repository secret;
-- a GitHub environment named `release`.
+Distribution is GitHub release archives and building from source. The
+crates are not published to crates.io, and no registry token or release
+environment is part of releasing. `server.json` therefore carries no
+`packages` entry by design: a cargo entry would point at crates.io, where
+these packages do not exist. The website-only `server.json` can be listed
+in the MCP registry later without publishing any package (D-022).
 
 The workflow is optional maintainer automation. When it is enabled, a `v*` tag
 push or a manual run with an existing tag starts it. It verifies the pins, runs
 the gates, builds Linux, Windows, and macOS archives, generates an SBOM and
 provenance attestations, and creates the GitHub release from the notes file.
-A manual run can set the `dry_run` input to stop after verification and
-builds, skipping the crates.io publish and the GitHub release. Publishing and
-release creation are idempotent: already-published crate versions are
-skipped, an existing GitHub release receives its assets with
-`gh release upload --clobber`, and every workflow-created release includes a
-collision-checked `SHA256SUMS.txt` over its assets.
+A manual run can set the `dry_run` input to verify and build only, skipping
+GitHub release creation. Release creation is idempotent: an existing GitHub
+release receives its assets with `gh release upload --clobber`, and every
+workflow-created release includes a collision-checked `SHA256SUMS.txt` over
+its assets.
 
 ## Version pins
 
@@ -53,7 +48,6 @@ a person checks it before tagging, because no automated check covers it yet.
 | `CITATION.cff` `version` | workflow grep and cargo test metadata guard |
 | `CITATION.cff` `date-released` | workflow grep (format); the date value itself is manual |
 | `server.json` top-level `version` | workflow grep and cargo test metadata guard |
-| Cargo package entry `version` in `server.json`, once added back after publish | cargo test metadata guard, when the entry is present |
 | OCI package entry in `server.json`, once added back after the image is published | cargo test metadata guard, when the entry is present |
 | `web/package.json` | workflow grep |
 | README status line | workflow grep and cargo test metadata guard |
@@ -63,13 +57,13 @@ a person checks it before tagging, because no automated check covers it yet.
 | Hardcoded version literal in `crates/recall-server/tests/metadata.rs` | cargo test metadata guard |
 | Healthz reply version in `docs/clients.md` | cargo test metadata guard |
 
-The release workflow checks every pin above before it publishes or builds
+The release workflow checks every pin above before it builds
 anything: the `Cargo.toml` workspace and path-dependency versions, the
 `Cargo.lock` workspace blocks, OpenAPI, MCP, CITATION (version and
 `date-released` format), `server.json`, `web/package.json`, the README status
 line, the `CHANGELOG.md` heading, and that the release notes file exists. The
-`server.json` check counts one version pin while no packages entry exists;
-update it to two when the cargo package entry is added back after publish.
+`server.json` check counts exactly one version pin: the file has no
+packages entry by design (see Publishing setup above).
 The CITATION date value itself, the changelog entries beyond the heading,
 and the release notes content still need a manual check.
 
@@ -116,41 +110,32 @@ but does not run the browser suite.
    git push origin vX.Y.Z
    ```
 
-3. Build the release assets for the platforms you ship. The v0.5.0 release was
-   assembled by hand: the Windows x86_64 zip and `SHA256SUMS.txt` were uploaded
-   to the GitHub release, with the body taken from `releases/NOTES-X.Y.Z.md`.
-4. Check the release assets. The v0.5.0 release carries
-   `recall-mcp-windows-x86_64.zip` with `recall.exe`, `recall-cli.exe`, `LICENSE`,
-   and `README.md`, plus `SHA256SUMS.txt`.
+3. Let the workflow build the release assets. A `v*` tag push (or a manual
+   run with `dry_run` false) verifies the pins, runs the gates, builds the
+   Linux, Windows, and macOS archives, generates SBOMs and provenance
+   attestations, and creates the GitHub release from
+   `releases/NOTES-X.Y.Z.md` with `SHA256SUMS.txt`.
+4. Check the release assets: three archives, three SBOMs, and
+   `SHA256SUMS.txt` (`sha256sum -c SHA256SUMS.txt` on the downloaded assets).
+   To assemble a release by hand instead, upload the same assets with
+   `gh release create` and the notes file as the body.
 
-The release workflow, when used, verifies the pins, runs the gates, builds Linux,
-Windows, and macOS archives, generates an SBOM and provenance attestations, and
-creates the GitHub release from `releases/NOTES-X.Y.Z.md`.
 
-The publish job in the workflow handles crates.io in the order below. It needs
-the token and environment described above and has not been run yet.
+## Source-build smoke
 
-## Crates.io
-
-The manifests use the names `recall-mcp-core`, `recall-mcp-server`, and
-`recall-mcp-cli`, and no version is on the registry. If you decide to publish,
-use this order and wait for the index between steps:
+After a release, smoke-test the source install in a clean directory:
 
 ```sh
-cargo publish -p recall-mcp-core --locked
-cargo publish -p recall-mcp-server --locked
-cargo publish -p recall-mcp-cli --locked
-```
-
-The workflow's publish job does the same thing with `CARGO_REGISTRY_TOKEN` and
-the `release` environment. After publishing, smoke-test the crates in a clean
-directory:
-
-```sh
-cargo install recall-mcp-cli --version X.Y.Z
+cargo install --path crates/recall-cli --locked
 recall --version
 recall remember --db smoke.db --namespace smoke --text "release smoke"
 recall recall --db smoke.db --namespace smoke --query release
+```
+
+The tagged variant installs the same binaries from the release tag:
+
+```sh
+cargo install --locked --git https://github.com/pranam-s/recall-mcp --tag vX.Y.Z recall-mcp-cli
 ```
 
 ## Docker
@@ -164,11 +149,14 @@ image is published under the release tag, with identifier
 
 ## Rollback
 
-Crates.io versions cannot be overwritten. If a published crate is broken:
+Release tags are protected against deletion and rewrites. If a release is
+broken:
 
-1. yank the affected version with `cargo yank --version X.Y.Z <crate>`;
-2. publish a patch version with the fix;
-3. note the yank and the replacement in `CHANGELOG.md` and the release notes.
+1. leave the faulty tag and release in place;
+2. fix forward with a patch tag and a new GitHub release (for example,
+   `v0.5.1` fixes `v0.5.0`);
+3. note the problem and the replacement in `CHANGELOG.md` and the new
+   release notes.
 
-Never delete a tag that has a published crate behind it. Document the problem and
-ship a new tag.
+To replace assets on an existing release, re-run the workflow: the release
+step uploads with `--clobber` and regenerates `SHA256SUMS.txt`.

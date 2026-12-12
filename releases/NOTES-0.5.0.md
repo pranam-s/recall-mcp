@@ -81,8 +81,11 @@ These results were measured in a Windows MSVC build with rustc 1.100.0 on 2026-1
 
 ## Install
 
-Download the Windows x86_64 archive attached to this release. It contains
-`recall.exe`, `recall-cli.exe`, `LICENSE`, and `README.md`, alongside `SHA256SUMS.txt`.
+Download the archive for your platform attached to this release
+(`recall-mcp-linux-x86_64.tar.gz`, `recall-mcp-windows-x86_64.zip`, or
+`recall-mcp-macos-aarch64.tar.gz`). Each contains `recall` and `recall-cli`
+(`recall.exe` and `recall-cli.exe` on Windows), `LICENSE`, and `README.md`,
+alongside `SHA256SUMS.txt`.
 
 To build from source:
 
@@ -92,7 +95,11 @@ recall --version
 recall serve --bind 127.0.0.1:8787 --db recall.db
 ```
 
-The crates.io packages are not published yet. When they are, the install
-command will be `cargo install recall-mcp-cli --version 0.5.0`. Publish order
-is `recall-mcp-core`, then `recall-mcp-server`, then `recall-mcp-cli`. See
-`RELEASING.md`.
+The crates are not published to crates.io. To install the tagged source
+tree directly instead:
+
+```sh
+cargo install --locked --git https://github.com/pranam-s/recall-mcp --tag v0.5.0 recall-mcp-cli
+```
+
+See `RELEASING.md`.

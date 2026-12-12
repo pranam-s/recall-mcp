@@ -1,7 +1,7 @@
 # Recall-MCP architecture
 
 This describes the shipped 0.5.0 design. Decision records and dated amendments
-live in [adr/DECISIONS.md](adr/DECISIONS.md) (D-001 through D-021), and measured
+live in [adr/DECISIONS.md](adr/DECISIONS.md) (D-001 through D-022), and measured
 numbers in [EVALUATION.md](EVALUATION.md).
 
 The workspace uses Rust 2024, with Windows MSVC as the primary toolchain and

@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- Distribution no longer targets crates.io: the release workflow publish
+  job is removed, and releases ship GitHub archives for Linux, Windows,
+  and macOS with SBOMs and `SHA256SUMS.txt`. Install from a release
+  archive, with `cargo install --git ... --tag vX.Y.Z`, or by building
+  from source. See `RELEASING.md` and D-022.
+
 ## 0.5.0 - 2026-12-12
 
 First public release, tagged `v0.5.0`. 0.4.0 was never tagged or published.
@@ -76,8 +84,9 @@ First public release, tagged `v0.5.0`. 0.4.0 was never tagged or published.
 - Security lockfile patches in both locks: cookie 0.18.3, url 2.5.9 (with
   form_urlencoded 1.2.3), serde_json 1.0.157, serde/serde_core/serde_derive
   1.0.230, and pin-project-lite 0.2.19.
-- `server.json` no longer lists the unpublished cargo package; the entry
-  returns once the crates are published.
+- `server.json` carries no cargo package entry: the crates are not
+  published to crates.io, so the registry listing stays website-only
+  (D-022).
 - Zero-cosine rows can enter recall on recency and pinned totals; a zero query
   vector still skips the vector pass.
 - Capture chunking runs in linear time, encryption migrations abort on row

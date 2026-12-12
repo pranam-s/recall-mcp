@@ -37,13 +37,26 @@ Evaluation document has the method and caveats.
 
 ## Install
 
-The [latest release](https://github.com/pranam-s/recall-mcp/releases/latest) has
-a Windows x86_64 archive, `recall-mcp-windows-x86_64.zip`, with `recall.exe`,
-`recall-cli.exe`, `LICENSE`, and `README.md`. Unzip it and add the directory to
-`PATH`.
+Download the archive for your platform from the
+[latest release](https://github.com/pranam-s/recall-mcp/releases/latest):
+`recall-mcp-linux-x86_64.tar.gz`, `recall-mcp-windows-x86_64.zip`, or
+`recall-mcp-macos-aarch64.tar.gz`. Each archive contains `recall` and
+`recall-cli` (`recall.exe` and `recall-cli.exe` on Windows), `LICENSE`, and
+`README.md`, alongside `SHA256SUMS.txt` for the release assets. Verify the
+archive against the sums file, unzip it, and add the directory to `PATH`.
 
-To build from source, install Rust stable and a C compiler for bundled SQLite
-(MSVC, gcc, and clang all work). Node 24+ is only needed for the web UI.
+With Rust stable and a C compiler for bundled SQLite installed (MSVC, gcc,
+and clang all work), install the tagged source tree directly. This installs
+`recall` and `recall-cli` into your Cargo bin directory:
+
+```sh
+cargo install --locked --git https://github.com/pranam-s/recall-mcp --tag v0.5.0 recall-mcp-cli
+```
+
+Pin `--tag` (or `--rev`) to the release you want; without a pin, Cargo tracks
+the default branch. Node 24+ is only needed for the web UI.
+
+To build from source instead:
 
 ```sh
 git clone https://github.com/pranam-s/recall-mcp
@@ -78,7 +91,10 @@ recall serve --bind 127.0.0.1:8787 --db recall.db
 
 That starts REST at `/v1/...`, MCP at `/mcp` over streamable HTTP, the OpenAPI
 document at `/openapi.json`, and metrics at `/metrics`. For a child-process
-client, use `recall serve --stdio --db recall.db`.
+client, use `recall serve --stdio --db recall.db`. Point the client's
+command at the absolute path to the installed binary and pass an absolute
+`--db` path: GUI clients often do not inherit your shell `PATH`. Per-client
+snippets are in [docs/clients.md](docs/clients.md).
 
 The six MCP tools are `remember`, `recall`, `forget`, `update_memory`,
 `list_memories`, and `capture`. Responses are compact by default; set
@@ -163,8 +179,9 @@ instructions.
 
 ## Limitations
 
-- The project is pre-1.0. The crates.io packages `recall-mcp-core`,
-  `recall-mcp-server`, and `recall-mcp-cli` are not published yet.
+- The project is pre-1.0. The crates are not published to crates.io;
+  distribution is via GitHub release archives and building from source
+  (see [Install](#install)).
 - No Docker image is published; the `Dockerfile` is in the repository.
 - The OpenAI embedder has never been called against the live API.
 - Client snippets are starting points and have not been verified against every
@@ -180,7 +197,7 @@ instructions.
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) | Layering, data model, recall path, encryption, embedders, surfaces, and testing |
 | [Evaluation](docs/EVALUATION.md) | Test, coverage, retrieval, token, web, and dependency results, plus the latency design target |
-| [Decisions](docs/adr/DECISIONS.md) | Decision records D-001 to D-021 and dated amendments |
+| [Decisions](docs/adr/DECISIONS.md) | Decision records D-001 to D-022 and dated amendments |
 | [Clients](docs/clients.md) | MCP client configuration and troubleshooting |
 | [Token efficiency](docs/TOKEN-EFFICIENCY.md) | Compact response formats and measured byte sizes |
 | [Contributing](CONTRIBUTING.md) | Build, local gates, and conventions |

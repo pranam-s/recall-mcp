@@ -23,8 +23,8 @@ Sources (checked 2026-09-06):
 - Features are additive and named with noun phrases (C-FEATURE): `openai` and
   `onnx` exist, and new features follow the same rule. The default feature set
   is empty, so the default build stays offline and dependency-light (D-003).
-- Every published crate carries `description`, `license`, `repository`,
-  `readme`, `keywords`, and `categories` (C-METADATA).
+- Every workspace package carries `description`, `license`, `repository`,
+  and `readme` (C-METADATA).
 - `rusqlite` uses `features = ["bundled"]`, so windows-gnu (D-005) needs no
   system SQLite and gcc is the only external prerequisite. MSVC builds use the
   same bundled path through the project wrapper.

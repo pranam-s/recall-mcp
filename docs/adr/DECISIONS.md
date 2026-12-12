@@ -29,6 +29,7 @@ the entry they amend, unless the 0.5.0 amendments list collects them.
 | [D-019](#d-019-2026-09-07-packed-in-process-vector-cache-for-the-recall-scan) | Packed in-process vector cache | 2026-09-07 | amended |
 | [D-020](#d-020-onnx-intra-op-threads-capped-at-minlogical-cpus-4) | ONNX intra-op threads capped at four | not recorded | current |
 | [D-021](#d-021-stored-prompt-injection--memory-poisoning-is-a-documented-accepted-threat) | Stored prompt injection as an accepted threat | not recorded | current |
+| [D-022](#d-022-distribution-is-github-release-archives-and-source-builds-not-cratesio) | Distribution via GitHub release archives and source builds, not crates.io | 2026-12-12 | current |
 
 ## 0.5.0 amendments (2026-11-08)
 
@@ -535,3 +536,21 @@ Position:
 - These remain v2 candidates: per-namespace trust levels, writer provenance
   surfaced in recall results (source is already stored and shown), and
   insertion-time content screening.
+
+## D-022: Distribution is GitHub release archives and source builds, not crates.io
+
+Recall-MCP is not published to crates.io, and no `CARGO_REGISTRY_TOKEN` or
+release environment is part of releasing. Users install from the GitHub
+release archives (Linux, Windows, macOS, with `SHA256SUMS.txt`), from a
+tagged source tree with `cargo install --git ... --tag vX.Y.Z`, or by
+building a clone. The release workflow therefore has no publish job: a tag
+verifies, builds archives and SBOMs, attests provenance, and creates the
+GitHub release. `server.json` carries no `packages` entry by design,
+because a cargo entry would point at a crates.io package that does not
+exist; the file is a website-only registry listing. The workspace crates
+set `publish = false` so the decision is self-enforcing, and the
+`recall-mcp-` package-name prefix is retained as stable identity (the
+short names belong to unrelated crates.io projects). Revisit only if a
+crates.io audience appears; reversing this means removing
+`publish = false`, restoring the publish job, and adding the cargo entry
+to `server.json` together.

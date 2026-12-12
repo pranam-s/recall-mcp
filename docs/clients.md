@@ -30,6 +30,7 @@ API key. With no API key set, omit the header.
 
 ## Contents
 
+- [Before you configure a stdio client](#before-you-configure-a-stdio-client)
 - [Claude Code](#claude-code)
 - [Codex](#codex)
 - [Cursor](#cursor)
@@ -38,6 +39,17 @@ API key. With no API key set, omit the header.
 - [Antigravity](#antigravity)
 - [Agent skill](#agent-skill)
 - [Troubleshooting](#troubleshooting)
+
+## Before you configure a stdio client
+
+The stdio examples below name the binary `recall` and a relative
+`recall.db`. Terminal-launched clients inherit your shell `PATH` and
+working directory, so that form works there. GUI-launched clients (Claude
+Desktop, Cursor, and VS Code started from a desktop icon) often inherit
+neither: replace `recall` with the absolute path to the installed binary
+and `recall.db` with an absolute path. On Windows, escape backslashes in
+JSON strings, for example `C:\\path\\to\\recall.exe`. The same applies to
+the Codex and OpenCode examples, which name the binary in their own fields.
 
 ## Claude Code
 
