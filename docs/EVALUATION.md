@@ -1,38 +1,33 @@
 # Recall-MCP evaluation: 0.5.0
 
-The measured results on this page come from runs on 2026-11-08 in a Windows
-MSVC build with rustc 1.99.1, unless a row names another toolchain. No external
+The measured results on this page come from runs on 2026-12-12 in a Windows MSVC build with rustc 1.100.0 against commit `deef228`, the parent of the commit that pins these numbers, unless a row names another toolchain. No external
 benchmark is claimed.
 
 ## Test suite
 
-`cargo test --workspace --locked`: 210 passed, 0 failed, 3 ignored.
-
-These numbers are from master after the v0.5.0 tag. The tag measured 207 passed
-and 3 ignored, and 214 passed and 4 ignored with all features; three regression
-tests were added afterward.
+`cargo test --workspace --locked`: 242 passed, 0 failed, 3 ignored.
 
 | Suite | Passed | Covers |
 |---|---:|---|
-| recall-core unit | 119 | models, validation, views, crypto, embedders, scorer, store CRUD, update, recall ranking and ties, tag filters, packed cache, `data_version`, encryption upgrade and forensic cleanup, embedder guard, schema version, export/import, capture chunking, OpenAI request/dimension/redaction |
+| recall-core unit | 132 | models, validation, views, crypto, embedders, scorer, store CRUD, update, recall ranking and ties, tag filters, packed cache, `data_version`, encryption upgrade and forensic cleanup, embedder guard, schema version, export/import, capture chunking, OpenAI request/dimension/redaction |
 | recall-core golden eval | 2 | 100-query golden gate and hash semantic diagnostic |
 | recall-core proptests | 4 | crypto roundtrip/AAD, FTS syntax, chunking invariants, scorer linearity and bounds |
 | recall-core ignored | 3 | FTS query-plan probe, p95 harness, cost breakdown (manual gates) |
-| recall-server unit | 40 | error/status mapping, JSON error contract, auth, rate limiting and bucket bound, Host/Origin scheme, security headers, slow-embedder responsiveness, MCP info, list cap/offset, capture, OpenAPI drift, metrics |
+| recall-server unit | 53 | error/status mapping, JSON error contract, auth, rate limiting and bucket bound, Host/Origin scheme, security headers, slow-embedder responsiveness, MCP info, list cap/offset, capture, OpenAPI drift, metrics |
 | recall-server API | 12 | REST CRUD, auth matrix, pagination, compact/full views, 400/404/405/413/415/429 JSON errors, security headers, origin scheme, capture rollback |
 | recall-server MCP HTTP | 6 | initialize/tools/list/tools/call, stateless 2026-07-28 discover/list/call, API key, tools/list byte budget, compact vs full vs text sizes |
 | recall-server metadata | 3 | version pins across server.json/CITATION/README/release notes; six MCP tools in source and OpenAPI; auth schemes; README contents and internal-note guard |
 | recall-server proptest | 1 | token-bucket partition and burst bound |
-| recall-cli unit | 9 | config precedence, embedder selection, origin validation, BOM tolerance |
+| recall-cli unit | 15 | config precedence, embedder selection, origin validation, BOM tolerance |
 | recall-cli e2e | 12 | remember/recall/export/import, update, encryption, backup/vacuum, compact defaults, text format, list page, stats, capture, keygen, forget, `recall` alias, env fallbacks |
 | recall-cli stdio | 2 | legacy initialize conformance and stateless 2026-07-28 discover/list/call |
 
 Doc tests: `cargo test --workspace --doc --locked` passed (0 doc tests defined).
 
 Optional features: `cargo test -p recall-mcp-core --features 'onnx openai' --lib`
-with onnxruntime 1.28.0 and a model cache: 127 passed, 2 ignored (the
+with onnxruntime 1.28.0 and a model cache: 141 passed, 2 ignored (the
 feature-gated ONNX and OpenAI tests plus the default suite). The full
-`cargo test --workspace --all-features` run measured 217 passed, 0 failed,
+`cargo test --workspace --all-features` run measured 250 passed, 0 failed,
 4 ignored.
 
 Formatting and lints:
@@ -44,15 +39,13 @@ Formatting and lints:
 ## Coverage
 
 `cargo llvm-cov -p recall-mcp-core --fail-under-lines 90 --fail-under-regions 90
---summary-only --locked`, in a Windows MSVC build on 2026-11-08:
+--summary-only --locked`, in a Windows MSVC build on 2026-12-12:
 
-- recall-core: 95.39% lines, 94.19% regions, above the 90% gate.
+- recall-core: 95.63% lines, 93.36% regions, above the 90% gate.
 - Branch coverage is unmeasured: cargo-llvm-cov 0.9.1 has no branch fail-under
   on stable (D-010 amendment).
 
-Per-file lines: crypto 99.16%, embed 100%, error 100%, export 100%, scorer
-100%, util 100%, validation 98.35%, views 99.27%, sqlite 93.73%, capture
-94.21%, models 93.24%, lib 78.57%.
+Per-file lines: capture 95.92%, crypto 98.82%, embed 100%, error 100%, export 100%, lib 76.92%, models 93.39%, scorer 100%, sqlite 94.16%, store 0.00%, util 100%, validation 98.35%, views 99.32%.
 
 `llvm-cov` cannot run on windows-gnu (D-010), so coverage is measured in a
 Windows MSVC build.
@@ -64,9 +57,9 @@ queries (50 lexical, 30 tag-scoped, 20 temporal), gate hit-rate@5 >= 0.85 and
 MRR@10 >= 0.80.
 
 ```text
-golden: 98/100 hit-rate@5 = 0.980 (gate >= 0.85), MRR@10 = 0.975
+golden: 99/100 hit-rate@5 = 0.990 (gate >= 0.85), MRR@10 = 0.985
   embedder: hash-256
-semantic (diagnostic): 31/50 hit-rate@5 = 0.620 (gate >= 0.85), MRR@10 = 0.508
+semantic (diagnostic): 34/50 hit-rate@5 = 0.680 (gate >= 0.85), MRR@10 = 0.525
   embedder: hash-256
 semantic: 50/50 hit-rate@5 = 1.000 (gate >= 0.85), MRR@10 = 0.740
   embedder: onnx:all-minilm-l6-v2-q
@@ -107,17 +100,17 @@ compact recall hit is 598 bytes, with the full table and method in
 
 `cd web && npm run build && npx playwright test`: 8 passed, including a keyed
 server on a second port. `@axe-core/playwright` runs WCAG 2.1 A/AA on the
-loaded page and the expanded metrics state: 0 violations. The suite covers
+loaded page, the expanded metrics state, and the open delete dialog: 0 violations. The suite covers
 create/recall with breakdowns, keyboard paging, capture, metrics, stats with the
 embedder identity, pin/unpin and delete with a native dialog and focus return,
 and API-key save/clear with sessionStorage persistence.
 
 ## Dependency and security gates
 
-- `cargo audit`: 0 vulnerabilities. One allowed unmaintained warning for
-  `paste` (transitive through fastembed's tokenizers), recorded in `audit.toml`
-  with a 2026-11-08 review date. It is a build-time dependency with no known
-  vulnerability and no upstream fix.
+- `cargo audit`: 0 vulnerabilities. Two allowed unmaintained warnings: `chrono`
+  (transitive through rmcp/schemars) and `paste` (transitive through fastembed's
+  tokenizers), recorded in `audit.toml` and `deny.toml` with a 2026-12-11 review
+  date. Neither has a known vulnerability or upstream fix.
 - `cargo deny check`: advisories, bans, licenses, and sources pass. Licenses are
   permissive and MIT-compatible.
 - npm: `npm audit --audit-level=high` reports 0 vulnerabilities on the refreshed

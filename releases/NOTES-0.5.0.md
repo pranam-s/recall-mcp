@@ -1,6 +1,6 @@
 # Recall-MCP 0.5.0
 
-Released 2026-11-08. This is the first public release; 0.4.0 was never tagged
+Released 2026-12-12. This is the first public release; 0.4.0 was never tagged
 or published.
 
 ## Highlights
@@ -47,22 +47,21 @@ match; otherwise the guard names both sides and requires
 
 ## Verification
 
-These results were measured in a Windows MSVC build with rustc 1.99.1 on
-2026-11-08. `docs/EVALUATION.md` has the details and caveats.
+These results were measured in a Windows MSVC build with rustc 1.100.0 on 2026-12-12. `docs/EVALUATION.md` has the details and caveats.
 
-- `cargo test --workspace --locked`: 207 passed, 0 failed, 3 ignored.
+- `cargo test --workspace --locked`: 242 passed, 0 failed, 3 ignored.
 - `cargo test --workspace --all-features --locked` with onnxruntime 1.28.0:
-  214 passed, 0 failed, 4 ignored.
+  250 passed, 0 failed, 4 ignored.
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --workspace --all-targets --all-features --locked -- -D
   warnings`: 0 warnings.
 - `cargo llvm-cov -p recall-mcp-core --fail-under-lines 90
-  --fail-under-regions 90`: 95.39% lines, 94.19% regions.
-- Golden eval: 98/100 hit-rate@5 (0.980), MRR@10 0.975.
+  --fail-under-regions 90`: 95.63% lines, 93.36% regions.
+- Golden eval: 99/100 hit-rate@5 (0.990), MRR@10 0.985.
 - Semantic eval with ONNX: 50/50 hit-rate@5 (1.000), MRR@10 0.740. The hash
-  diagnostic scored 31/50 (0.620).
-- `cargo audit`: 0 vulnerabilities, with one allowed unmaintained `paste`
-  warning.
+  diagnostic scored 34/50 (0.680).
+- `cargo audit`: 0 vulnerabilities, with two allowed unmaintained warnings
+  (`chrono` and `paste`).
 - `cargo deny check`: pass.
 - Web: build clean, 8 Playwright tests passed, axe WCAG 2.1 AA at 0
   violations.
@@ -83,11 +82,7 @@ These results were measured in a Windows MSVC build with rustc 1.99.1 on
 ## Install
 
 Download the Windows x86_64 archive attached to this release. It contains
-`recall.exe`, `recall-cli.exe`, `LICENSE`, and `README.md`. SHA-256:
-
-```text
-2a8e53dcaaad18ef16094841cc53908efab3a1a920205067abd1000bf6bd410c
-```
+`recall.exe`, `recall-cli.exe`, `LICENSE`, and `README.md`, alongside `SHA256SUMS.txt`.
 
 To build from source:
 

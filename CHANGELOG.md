@@ -5,26 +5,7 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
-### Changed
-
-- Untagged keyword recalls probe the covering namespace index instead of
-  reading each wide memory row, which cuts the FTS candidate pass.
-
-### Fixed
-
-- The web capture form no longer prefills the namespace, which removes a race
-  with text the user had already typed.
-- MCP `recall` treats `tau_days: null` as "disable recency decay", matching the
-  REST behavior.
-- `server.json` no longer lists an OCI package for an image that is not
-  published.
-- Security lockfile patches in both locks: cookie 0.18.3, url 2.5.9 (with
-  form_urlencoded 1.2.3), serde_json 1.0.157, serde/serde_core/serde_derive
-  1.0.230, and pin-project-lite 0.2.19.
-- `server.json` no longer lists the unpublished cargo package; the entry
-  returns once the crates are published.
-
-## 0.5.0 - 2026-11-08
+## 0.5.0 - 2026-12-12
 
 First public release, tagged `v0.5.0`. 0.4.0 was never tagged or published.
 
@@ -67,6 +48,9 @@ First public release, tagged `v0.5.0`. 0.4.0 was never tagged or published.
 - Store and embedder work runs on the blocking pool, so slow model calls no
   longer occupy async workers.
 
+- Untagged keyword recalls probe the covering namespace index instead of
+  reading each wide memory row, which cuts the FTS candidate pass.
+
 ### Performance
 
 - The 10k recall design target is 25 ms p95.
@@ -82,6 +66,31 @@ First public release, tagged `v0.5.0`. 0.4.0 was never tagged or published.
   at numeric extremes.
 - The OpenAI key is redacted in Debug, text-embedding-3 requests send
   `dimensions`, and dimensions are capped.
+
+- The web capture form no longer prefills the namespace, which removes a race
+  with text the user had already typed.
+- MCP `recall` treats `tau_days: null` as "disable recency decay", matching the
+  REST behavior.
+- `server.json` no longer lists an OCI package for an image that is not
+  published.
+- Security lockfile patches in both locks: cookie 0.18.3, url 2.5.9 (with
+  form_urlencoded 1.2.3), serde_json 1.0.157, serde/serde_core/serde_derive
+  1.0.230, and pin-project-lite 0.2.19.
+- `server.json` no longer lists the unpublished cargo package; the entry
+  returns once the crates are published.
+- Zero-cosine rows can enter recall on recency and pinned totals; a zero query
+  vector still skips the vector pass.
+- Capture chunking runs in linear time, encryption migrations abort on row
+  decode errors, and transactions roll back on panic.
+- Embedder failures on write paths surface as server errors instead of storing
+  empty or zero vectors; the mismatch override admits different-dimension
+  writes and importing into a fresh store does not stamp a foreign embedder.
+- MCP and CLI `remember` are atomic, existence checks run before embedding,
+  MCP internal errors are sanitized, and either API-key header is accepted.
+- CLI parity and robustness: `list` rejects a zero limit, `capture` returns
+  chunk IDs with memories, stats reports the stamped embedder, `RECALL_MCP_RATE_BURST`
+  is honored, file reads and OpenAI responses are size-capped, and stdout
+  writes are broken-pipe safe.
 
 ### Breaking (pre-1.0)
 

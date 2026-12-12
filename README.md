@@ -10,7 +10,7 @@ total}`. Keyword search works offline with no model. An optional local ONNX
 embedder adds semantic matching, and an optional key encrypts memory text with
 ChaCha20-Poly1305.
 
-Status: **0.5.0**.
+Status: **0.5.0**, tagged 2026-12-12.
 
 ## Contents
 
@@ -31,7 +31,7 @@ Status: **0.5.0**.
 
 Agents start each session from zero. Recall-MCP keeps observations, decisions,
 and preferences in one place and ranks them with keyword, vector, and recency
-signals, so each hit can be explained. The hash embedder scores 98/100
+signals, so each hit can be explained. The hash embedder scores 99/100
 hit-rate@5 on the golden set, and ONNX scores 50/50 on the paraphrase set; the
 Evaluation document has the method and caveats.
 
